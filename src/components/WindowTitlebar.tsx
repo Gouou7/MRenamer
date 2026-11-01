@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { flushConfiguration } from "@/lib/configuration";
 
 type Props = {
   className?: string;
@@ -59,8 +60,18 @@ export function WindowTitlebar({
       else cleanups.push(unlisten);
     };
     void window
-      .onCloseRequested((event) => {
-        if (closeBlocked.current) event.preventDefault();
+      .onCloseRequested(async (event) => {
+        if (closeBlocked.current) {
+          event.preventDefault();
+          return;
+        }
+        try {
+          await flushConfiguration();
+          if (closeBlocked.current) event.preventDefault();
+        } catch (error) {
+          event.preventDefault();
+          report(error);
+        }
       })
       .then(keep)
       .catch(report);

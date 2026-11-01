@@ -1,12 +1,13 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { layoutStorage } from "./configuration";
 import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 
 const key = "mrenamer.sidebar-widths";
 
-export function useSidebarLayout(fallback: Layout | undefined) {
-  const [initialLayout] = useState<Layout | undefined>(() => {
+export function useSidebarLayout(fallback: Layout | undefined, revision = 0) {
+  const initialLayout = useMemo<Layout | undefined>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      const saved = JSON.parse(layoutStorage.getItem(key) || "null");
       if (
         !saved ||
         !Number.isFinite(saved.library) ||
@@ -31,7 +32,7 @@ export function useSidebarLayout(fallback: Layout | undefined) {
     } catch {
       // Invalid preference data must not prevent opening the workspace.
     }
-  });
+  }, [revision]);
   const onLayoutChanged = useCallback(
     (layout: Layout, meta: LayoutChangedMeta) => {
       if (!meta.isUserInteraction) return;
@@ -39,7 +40,7 @@ export function useSidebarLayout(fallback: Layout | undefined) {
       if (!group) return;
       const available = group.clientWidth - 2;
       try {
-        localStorage.setItem(
+        layoutStorage.setItem(
           key,
           JSON.stringify({
             library: (layout.library / 100) * available,

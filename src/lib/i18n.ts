@@ -9,6 +9,8 @@ const zh = {
   editMenu: "编辑",
   aboutMenu: "关于",
   aboutApp: "关于 MRenamer",
+  resetSettings: "恢复默认设置",
+  resetLayout: "重置界面布局",
   aboutDescription: "本地批量重命名工具",
   version: "版本 {{version}}",
   exit: "退出",
@@ -189,6 +191,12 @@ const zh = {
     historyClear: "无法清除操作记录",
     historyProtected: "执行中或待恢复的记录不能清除",
     settingsSave: "无法保存设置",
+    layoutSave: "无法保存界面布局",
+    configurationRead: "无法读取配置",
+    configurationSave: "无法保存配置",
+    configurationRecovered: "配置损坏 已保留备份并恢复可用设置",
+    configurationVersion: "配置来自较新版本 请使用较新的程序",
+    configurationValue: "配置值无效",
     windowControl: "无法操作窗口",
     templateSyntax: "变量格式无效 请使用<Date>，字面量尖括号使用<<和>>",
     unknownVariable: "未知变量<{{variable}}>",
@@ -227,6 +235,8 @@ const en = {
   editMenu: "Edit",
   aboutMenu: "About",
   aboutApp: "About MRenamer",
+  resetSettings: "Restore default settings",
+  resetLayout: "Reset layout",
   aboutDescription: "Local batch renaming tool",
   version: "Version {{version}}",
   exit: "Exit",
@@ -411,6 +421,14 @@ const en = {
     historyProtected:
       "Records in progress or awaiting recovery cannot be cleared",
     settingsSave: "Cannot save settings",
+    layoutSave: "Cannot save layout",
+    configurationRead: "Cannot load configuration",
+    configurationSave: "Cannot save configuration",
+    configurationRecovered:
+      "Configuration damaged Backup kept and valid settings restored",
+    configurationVersion:
+      "Configuration is from a newer version Update the app",
+    configurationValue: "Invalid configuration value",
     windowControl: "Cannot control the window",
     templateSyntax:
       "Invalid variable syntax Use <Date>, or << and >> for literal brackets",
@@ -446,8 +464,10 @@ const en = {
 };
 void i18n.use(initReactI18next).init({
   resources: { "zh-CN": { translation: zh }, en: { translation: en } },
-  lng: ["zh-CN", "en"].includes(localStorage.getItem("renamer.language") ?? "")
-    ? localStorage.getItem("renamer.language")!
+  lng: ["zh-CN", "en"].includes(
+    settingsStorage.getItem("renamer.language") ?? "",
+  )
+    ? settingsStorage.getItem("renamer.language")!
     : navigator.language.startsWith("zh")
       ? "zh-CN"
       : "en",
@@ -459,3 +479,4 @@ i18n.on("languageChanged", (lng) => {
 });
 document.documentElement.lang = i18n.language;
 export default i18n;
+import { settingsStorage } from "./configuration";

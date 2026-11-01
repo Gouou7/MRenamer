@@ -86,6 +86,65 @@ export async function mockDesktop(
           callbacks.delete(id);
         },
         invoke: async (command: string, args: any) => {
+          if (command === "load_configuration") {
+            if (win.__configurationLoadError)
+              throw win.__configurationLoadError;
+            const existing = localStorage.getItem("__mockNativeConfiguration");
+            const data = existing
+              ? JSON.parse(existing)
+              : {
+                  settings: Object.fromEntries(
+                    Object.entries(args.legacy).filter(([key]) =>
+                      key.startsWith("renamer."),
+                    ),
+                  ),
+                  uiState: Object.fromEntries(
+                    Object.entries(args.legacy).filter(
+                      ([key]) =>
+                        key.startsWith("react-resizable-panels:") ||
+                        key === "mrenamer.sidebar-widths",
+                    ),
+                  ),
+                  issues: [],
+                };
+            localStorage.setItem(
+              "__mockNativeConfiguration",
+              JSON.stringify(data),
+            );
+            return data;
+          }
+          if (command === "save_configuration") {
+            if (win.__configurationSaveDelay)
+              await new Promise((resolve) =>
+                setTimeout(resolve, win.__configurationSaveDelay),
+              );
+            if (win.__configurationSaveError)
+              throw win.__configurationSaveError;
+            const data = JSON.parse(
+              localStorage.getItem("__mockNativeConfiguration")!,
+            );
+            const values = args.reset
+              ? args.group === "settings"
+                ? {
+                    "renamer.theme": "system",
+                    "renamer.language": "system",
+                    "renamer.includeFiles": "true",
+                    "renamer.includeFolders": "true",
+                    "renamer.recursive": "false",
+                  }
+                : {}
+              : data[args.group];
+            for (const [key, value] of Object.entries(args.changes)) {
+              if (value === null) delete values[key];
+              else values[key] = value;
+            }
+            data[args.group] = values;
+            localStorage.setItem(
+              "__mockNativeConfiguration",
+              JSON.stringify(data),
+            );
+            return values;
+          }
           if (
             [
               "plugin:window|start_dragging",

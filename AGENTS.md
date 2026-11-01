@@ -12,20 +12,21 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 
 ## 模块职责
 
-| 位置                           | 职责                                       |
-| ------------------------------ | ------------------------------------------ |
-| `src/App.tsx`                  | 对象、规则、预览请求和执行状态协调         |
-| `src/components`               | 菜单、规则编辑、执行项目、预览表格和状态栏 |
-| `src/components/ui`            | 官方shadcn组件及项目内定制                 |
-| `src/lib`                      | 数据类型、翻译、列表排序和面板宽度记忆     |
-| `src-tauri/src/rules.rs`       | 纯规则计算和参数校验                       |
-| `src-tauri/src/engine.rs`      | 扫描、预览计划、重命名与恢复流程           |
-| `src-tauri/src/platform.rs`    | 不覆盖目标的平台文件操作                   |
-| `src-tauri/src/storage.rs`     | SQLite日志和旧版历史兼容                   |
-| `src-tauri/src/lib.rs`         | Tauri命令、插件和应用初始化                |
-| `src-tauri/tests`、`tests/e2e` | 临时目录集成测试、浏览器交互测试           |
-| `scripts/toolchain.mjs`        | 定位本机Rust工具链并启动项目命令           |
-| `scripts/version.ts`           | Git版本解析、构建快照和Tauri版本配置       |
+| 位置                             | 职责                                       |
+| -------------------------------- | ------------------------------------------ |
+| `src/App.tsx`                    | 对象、规则、预览请求和执行状态协调         |
+| `src/components`                 | 菜单、规则编辑、执行项目、预览表格和状态栏 |
+| `src/components/ui`              | 官方shadcn组件及项目内定制                 |
+| `src/lib`                        | 数据类型、翻译、列表排序和面板宽度记忆     |
+| `src-tauri/src/rules.rs`         | 纯规则计算和参数校验                       |
+| `src-tauri/src/engine.rs`        | 扫描、预览计划、重命名与恢复流程           |
+| `src-tauri/src/platform.rs`      | 不覆盖目标的平台文件操作                   |
+| `src-tauri/src/storage.rs`       | SQLite日志和旧版历史兼容                   |
+| `src-tauri/src/configuration.rs` | 设置与布局校验、配置迁移及原子保存         |
+| `src-tauri/src/lib.rs`           | Tauri命令、插件和应用初始化                |
+| `src-tauri/tests`、`tests/e2e`   | 临时目录集成测试、浏览器交互测试           |
+| `scripts/toolchain.mjs`          | 定位本机Rust工具链并启动项目命令           |
+| `scripts/version.ts`             | Git版本解析、构建快照和Tauri版本配置       |
 
 ## 界面与文案
 
@@ -39,7 +40,7 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 - 使用稳定错误码和参数返回错误，界面翻译错误摘要，系统详情按需展开
 - 界面文字默认禁止拖选，输入框、可编辑区域和错误详情保留文字选择与复制
 
-窗口状态由Tauri window-state插件保存。侧栏按像素保存，上下区域按比例保存，自动布局和窄窗口约束不要覆盖用户偏好。不要因调整界面而更换面板存储键。
+窗口状态由Tauri window-state插件保存为`window-state.json`。桌面设置和布局由Rust配置模块保存为`settings.json`和`ui-state.json`，前端通过配置适配器访问，浏览器预览才使用`localStorage`。保留旧存储键及旧`.window-state.json`的迁移；已有新配置优先，不要在加载失败时用默认值覆盖原文件。侧栏按像素保存，上下区域按比例保存，自动布局和窄窗口约束不要覆盖用户偏好。不要因调整界面而更换面板存储键。
 
 ## 文件操作约束
 

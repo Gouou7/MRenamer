@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" fill="none">
+  <title>MRenamer · 名称卡片</title>
+  <desc>墨绿色圆角底板，叠放的名称卡片，以及 M 字形和文本输入光标</desc>
+  <defs>
+    <linearGradient id="tile" x1="100" y1="32" x2="412" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#218D7D"/>
+      <stop offset="0.52" stop-color="#136D62"/>
+      <stop offset="1" stop-color="#0C4D46"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="256" y1="202" x2="256" y2="370" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEF9F4"/>
+    </linearGradient>
+    <linearGradient id="rear" x1="130" y1="140" x2="366" y2="298" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B3ECD3"/>
+      <stop offset="1" stop-color="#6CC9AD"/>
+    </linearGradient>
+  </defs>
+  <g id="background">
+    <rect x="32" y="32" width="448" height="448" rx="104" fill="url(#tile)"/>
+    <rect x="33" y="33" width="446" height="446" rx="103" stroke="#FFFFFF" stroke-opacity="0.17" stroke-width="2"/>
+  </g>
+  <g id="back-name-card" transform="rotate(-9 248 236)">
+    <rect x="112" y="152" width="272" height="174" rx="35" fill="#063E38" fill-opacity="0.16"/>
+    <rect x="112" y="142" width="272" height="174" rx="35" fill="url(#rear)"/>
+    <path d="M151 178H232" stroke="#276E60" stroke-opacity="0.35" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <g id="front-name-card">
+    <rect x="110" y="216" width="302" height="170" rx="38" fill="#063E38" fill-opacity="0.20"/>
+    <rect x="110" y="208" width="302" height="170" rx="38" fill="#D7EDE3"/>
+    <rect x="110" y="202" width="302" height="170" rx="38" fill="url(#paper)"/>
+    <rect x="111" y="203" width="300" height="168" rx="37" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="2"/>
+    <path id="m-monogram" d="M158 320V254L202 296L246 254V320" stroke="#165F54" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="text-caret" stroke="#27A181" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M306 248H334M320 248V326M306 326H334"/>
+    </g>
+  </g>
+</svg>

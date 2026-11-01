@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import i18n from "./i18n";
+import { settingsStorage, savePreferences } from "./configuration";
 
 export type Preferences = {
   theme: "system" | "light" | "dark";
@@ -17,14 +18,14 @@ const keys: Record<keyof Preferences, string> = {
 };
 
 function readPreferences(): Preferences {
-  const theme = localStorage.getItem(keys.theme);
-  const language = localStorage.getItem(keys.language);
+  const theme = settingsStorage.getItem(keys.theme);
+  const language = settingsStorage.getItem(keys.language);
   return {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     language: language === "zh-CN" || language === "en" ? language : "system",
-    includeFiles: localStorage.getItem(keys.includeFiles) !== "false",
-    includeFolders: localStorage.getItem(keys.includeFolders) !== "false",
-    recursive: localStorage.getItem(keys.recursive) === "true",
+    includeFiles: settingsStorage.getItem(keys.includeFiles) !== "false",
+    includeFolders: settingsStorage.getItem(keys.includeFolders) !== "false",
+    recursive: settingsStorage.getItem(keys.recursive) === "true",
   };
 }
 
@@ -44,18 +45,28 @@ function validatedPatch(input: Partial<Preferences>): Partial<Preferences> {
 
 export function usePreferences(onError: (error: unknown) => void) {
   const [preferences, setPreferences] = useState(readPreferences);
-  const applyPatch = useCallback((input: Partial<Preferences>) => {
+  const applyPatch = useCallback(async (input: Partial<Preferences>) => {
     const patch = validatedPatch(input);
-    for (const key of Object.keys(patch) as (keyof Preferences)[]) {
-      localStorage.setItem(keys[key], String(patch[key]));
-    }
-    setPreferences((previous) => ({ ...previous, ...patch }));
+    await savePreferences(
+      Object.fromEntries(
+        (Object.keys(patch) as (keyof Preferences)[]).map((key) => [
+          keys[key],
+          String(patch[key]),
+        ]),
+      ),
+    );
+    setPreferences(readPreferences());
   }, []);
 
   const updatePreferences = useCallback(
     (patch: Partial<Preferences>) => {
       try {
-        applyPatch(patch);
+        void applyPatch(patch).catch((error) =>
+          onError({
+            code: "settingsSave",
+            detail: String(error?.detail ?? error),
+          }),
+        );
       } catch (error) {
         onError({ code: "settingsSave", detail: String(error) });
       }
@@ -75,10 +86,12 @@ export function usePreferences(onError: (error: unknown) => void) {
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", refresh);
     window.addEventListener("languagechange", refresh);
+    window.addEventListener("mrenamer-settings-changed", refresh);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("languagechange", refresh);
+      window.removeEventListener("mrenamer-settings-changed", refresh);
     };
   }, []);
 

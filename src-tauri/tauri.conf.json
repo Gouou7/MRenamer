@@ -15,6 +15,7 @@
         "title": "MRenamer",
         "decorations": false,
         "visible": false,
+        "center": true,
         "width": 1440,
         "height": 940,
         "minWidth": 760,

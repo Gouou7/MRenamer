@@ -1,3 +1,4 @@
+pub mod configuration;
 pub mod engine;
 pub mod model;
 pub mod platform;
@@ -11,6 +12,50 @@ mod desktop {
     use std::sync::{Arc, Mutex};
     use tauri::{Emitter, Manager};
     struct State(Arc<Mutex<Engine>>);
+    struct ConfigurationState {
+        store: Mutex<Option<crate::configuration::Configuration>>,
+        window_issue: Option<AppError>,
+    }
+    #[tauri::command]
+    fn load_configuration(
+        app: tauri::AppHandle,
+        state: tauri::State<'_, ConfigurationState>,
+        legacy: crate::configuration::Values,
+    ) -> Result<crate::configuration::Snapshot> {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|e| AppError::new("configurationRead", e))?;
+        if store.is_none() {
+            let directory = app
+                .path()
+                .app_config_dir()
+                .map_err(|e| AppError::new("configurationRead", e))?;
+            *store = Some(crate::configuration::Configuration::open(
+                &directory, &legacy,
+            )?);
+        }
+        let mut snapshot = store.as_ref().unwrap().snapshot();
+        if let Some(issue) = &state.window_issue {
+            snapshot.issues.push(issue.clone());
+        }
+        Ok(snapshot)
+    }
+    #[tauri::command]
+    fn save_configuration(
+        state: tauri::State<'_, ConfigurationState>,
+        group: String,
+        changes: std::collections::BTreeMap<String, Option<String>>,
+        reset: bool,
+    ) -> Result<crate::configuration::Values> {
+        state
+            .store
+            .lock()
+            .map_err(|e| AppError::new("configurationSave", e))?
+            .as_mut()
+            .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?
+            .save(&group, changes, reset)
+    }
     #[tauri::command]
     fn list_variables() -> Vec<crate::template::VariableDefinition> {
         crate::template::variables().to_vec()
@@ -172,9 +217,30 @@ mod desktop {
             .plugin(tauri_plugin_dialog::init())
             .plugin(tauri_plugin_clipboard_manager::init())
             .plugin(
+                tauri::plugin::Builder::<tauri::Wry>::new("configuration")
+                    .setup(|app, _| {
+                        let issue = app
+                            .path()
+                            .app_config_dir()
+                            .map_err(|e| AppError::new("configurationRead", e))
+                            .and_then(|directory| {
+                                crate::configuration::migrate_window_state(&directory)
+                            })
+                            .err();
+                        app.manage(ConfigurationState {
+                            store: Mutex::new(None),
+                            window_issue: issue,
+                        });
+                        Ok(())
+                    })
+                    .build(),
+            )
+            .plugin(
                 tauri_plugin_window_state::Builder::default()
+                    .with_filename(crate::configuration::WINDOW_STATE_FILE)
                     .with_state_flags(
                         tauri_plugin_window_state::StateFlags::SIZE
+                            | tauri_plugin_window_state::StateFlags::POSITION
                             | tauri_plugin_window_state::StateFlags::MAXIMIZED
                             | tauri_plugin_window_state::StateFlags::VISIBLE,
                     )
@@ -189,6 +255,8 @@ mod desktop {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
+                load_configuration,
+                save_configuration,
                 system_accent_color,
                 list_variables,
                 scan_entries,
