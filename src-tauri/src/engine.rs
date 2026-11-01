@@ -153,9 +153,15 @@ impl Engine {
         revision: u64,
     ) -> Result<RenamePlan> {
         self.plan = None;
-        let templates = template::compile(&rule_list)?;
-        let needs_created = templates.iter().flatten().any(Template::needs_created);
-        let needs_modified = templates.iter().flatten().any(Template::needs_modified);
+        let compiled = rules::compile(&rule_list)?;
+        let needs_created = compiled
+            .iter()
+            .filter_map(|r| r.template.as_ref())
+            .any(Template::needs_created);
+        let needs_modified = compiled
+            .iter()
+            .filter_map(|r| r.template.as_ref())
+            .any(Template::needs_modified);
         let mut snapshot = TemplateSnapshot::default();
         let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
         let entries = ids
@@ -167,40 +173,46 @@ impl Engine {
                     .cloned()
                     .ok_or_else(|| AppError::new("stalePlan", id))?;
                 if entry.error.is_none() {
-                    platform::check_ancestors(Path::new(&entry.path))?;
-                    entry.fingerprint = Some(fingerprint(Path::new(&entry.path))?);
-                    if chosen.contains(entry.id.as_str()) && (needs_created || needs_modified) {
+                    let refresh = (|| -> Result<()> {
+                        platform::check_ancestors(Path::new(&entry.path))?;
                         let metadata = std::fs::symlink_metadata(&entry.path)?;
-                        if metadata.file_type().is_symlink() {
+                        if metadata.is_dir() != (entry.kind == "directory")
+                            || metadata.is_file() != (entry.kind == "file")
+                        {
                             return Err(AppError::new("stalePlan", &entry.path));
                         }
-                        let local =
-                            |time| chrono::DateTime::<chrono::Local>::from(time).fixed_offset();
-                        snapshot.files.insert(
-                            entry.id.clone(),
-                            FileTimes {
-                                created: needs_created
-                                    .then(|| metadata.created().ok().map(local))
-                                    .flatten(),
-                                modified: needs_modified
-                                    .then(|| metadata.modified().ok().map(local))
-                                    .flatten(),
-                            },
-                        );
+                        entry.fingerprint = Some(fingerprint(Path::new(&entry.path))?);
+                        if chosen.contains(entry.id.as_str()) && (needs_created || needs_modified) {
+                            let local =
+                                |time| chrono::DateTime::<chrono::Local>::from(time).fixed_offset();
+                            snapshot.files.insert(
+                                entry.id.clone(),
+                                FileTimes {
+                                    created: needs_created
+                                        .then(|| metadata.created().ok().map(local))
+                                        .flatten(),
+                                    modified: needs_modified
+                                        .then(|| metadata.modified().ok().map(local))
+                                        .flatten(),
+                                },
+                            );
+                        }
+                        Ok(())
+                    })();
+                    if let Err(error) = refresh {
+                        entry.error = Some(error.code);
+                        entry.fingerprint = None;
                     }
                 }
                 Ok(entry)
             })
             .collect::<Result<Vec<_>>>()?;
-        let preview = calculate_compiled(
-            &entries, &selected, &rule_list, revision, &templates, &snapshot,
-        )?;
+        let preview = calculate_compiled(&entries, &selected, &compiled, revision, &snapshot)?;
         self.plan = Some(StoredPlan {
             preview: preview.clone(),
             entries,
-            rules: rule_list,
+            rules: compiled,
             selected,
-            templates,
             snapshot,
         });
         Ok(preview)
@@ -222,10 +234,23 @@ impl Engine {
         if plan.preview.conflicts > 0 || plan.preview.changes == 0 {
             return Err(AppError::new("conflicts", ""));
         }
+        let chosen: HashSet<&str> = plan.selected.iter().map(String::as_str).collect();
+        let parents: HashSet<&Path> = plan
+            .entries
+            .iter()
+            .filter(|e| chosen.contains(e.id.as_str()))
+            .flat_map(|e| Path::new(&e.path).ancestors().skip(1))
+            .collect();
         for e in &plan.entries {
+            let selected = chosen.contains(e.id.as_str());
+            let dependency = e.kind == "directory" && parents.contains(Path::new(&e.path));
+            if !selected && !dependency {
+                continue;
+            }
             if let Some(old) = &e.fingerprint {
                 platform::check_ancestors(Path::new(&e.path))?;
-                if fingerprint(Path::new(&e.path))? != *old {
+                let current = fingerprint(Path::new(&e.path))?;
+                if (selected && current != *old) || current.identity != old.identity {
                     return Err(AppError::new("stalePlan", &e.path));
                 }
             }
@@ -235,7 +260,6 @@ impl Engine {
             &plan.selected,
             &plan.rules,
             plan.preview.revision,
-            &plan.templates,
             &plan.snapshot,
         )?;
         if rechecked.conflicts > 0 {
@@ -485,16 +509,15 @@ pub fn calculate_with_context(
     revision: u64,
     snapshot: &TemplateSnapshot,
 ) -> Result<RenamePlan> {
-    let templates = template::compile(rule_list)?;
-    calculate_compiled(entries, selected, rule_list, revision, &templates, snapshot)
+    let compiled = rules::compile(rule_list)?;
+    calculate_compiled(entries, selected, &compiled, revision, snapshot)
 }
 
 fn calculate_compiled(
     entries: &[FileEntry],
     selected: &[String],
-    rule_list: &[RenameRule],
+    rule_list: &[rules::CompiledRule],
     revision: u64,
-    templates: &[Option<Template>],
     snapshot: &TemplateSnapshot,
 ) -> Result<RenamePlan> {
     let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
@@ -502,11 +525,15 @@ fn calculate_compiled(
     let mut names = HashMap::new();
     let mut rows = Vec::new();
     for e in entries {
-        let active = chosen.contains(e.id.as_str()) && e.error.is_none();
+        let selected =
+            chosen.contains(e.id.as_str()) && matches!(e.kind.as_str(), "file" | "directory");
+        let active = selected && e.error.is_none();
         let mut name = e.name.clone();
         let mut variable_error = None;
         if active {
-            for (rule, template) in rule_list.iter().zip(templates).filter(|(r, _)| r.enabled) {
+            for compiled in rule_list.iter().filter(|r| r.rule.enabled) {
+                let rule = &compiled.rule;
+                let template = &compiled.template;
                 // Resolve current-name variables before splitting the configured scope.
                 let has_scope = rule.scope != "extension"
                     || (e.kind != "directory" && name.rfind('.').is_some_and(|i| i > 0));
@@ -547,13 +574,8 @@ fn calculate_compiled(
                     String::new()
                 };
                 let counter = counters.entry((rule.id.clone(), group)).or_default();
-                name = rules::apply_scoped_expanded(
-                    &name,
-                    e.kind == "directory",
-                    rule,
-                    *counter,
-                    expansion.as_ref(),
-                )?;
+                name =
+                    compiled.apply(&name, e.kind == "directory", *counter, expansion.as_ref())?;
                 *counter += 1;
             }
         }
@@ -578,7 +600,7 @@ fn calculate_compiled(
             original_name: e.name.clone(),
             new_name: name,
             kind: e.kind.clone(),
-            selected: active,
+            selected,
             status: "unchanged".into(),
             error,
             error_params,

@@ -38,7 +38,7 @@ test("about and exit menu actions work without extra toolbar buttons", async ({
   await page.goto("/");
   await page.getByRole("menuitem", { name: "关于", exact: true }).click();
   await page
-    .getByRole("menuitem", { name: "关于MRenamer", exact: true })
+    .getByRole("menuitem", { name: "关于 MRenamer", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
     `版本 ${getBuildVersion().displayVersion}`,

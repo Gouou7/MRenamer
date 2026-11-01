@@ -18,14 +18,20 @@ export async function openSettings(page: Page, chinese = true) {
     .waitFor();
   return page;
 }
-export async function mockDesktop(page: Page, count: number) {
+export async function mockDesktop(
+  page: Page,
+  count: number,
+  platform = "Win32",
+) {
   await page.context().addInitScript(
-    ({ count, variables }) => {
+    ({ count, variables, platform }) => {
+      Object.defineProperty(navigator, "platform", { value: platform });
       const win = window as unknown as Record<string, any>;
       win.isTauri = true;
       win.__previewCalls = [];
       win.__dialogCalls = [];
       win.__closeCalls = 0;
+      win.__destroyCalls = 0;
       win.__windowCalls = [];
       win.__maximized = false;
       win.__accentColor = null;
@@ -36,8 +42,9 @@ export async function mockDesktop(page: Page, count: number) {
       win.__scanCalls = [];
       win.__historyEntries = [];
       win.__undoCalls = [];
+      win.__executeCalls = [];
       win.__clearHistoryCalls = [];
-      const entries = Array.from({ length: count }, (_, i) => ({
+      let entries = Array.from({ length: count }, (_, i) => ({
         id: `file-${i}`,
         path: `/fixtures/image${i}.png`,
         name: `image${i}.png`,
@@ -45,14 +52,19 @@ export async function mockDesktop(page: Page, count: number) {
         error: null,
         fingerprint: null,
       }));
+      const plans = new Map<string, any>();
+      const originals = new Map<string, typeof entries>();
       let callback = 0;
       const callbacks = new Map<number, (event: any) => void>();
       const listeners = new Map<number, { event: string; handler: number }>();
       const emitWindowEvent = (event: string, payload: unknown) => {
-        for (const listener of listeners.values()) {
-          if (listener.event === event)
-            callbacks.get(listener.handler)?.({ event, payload, id: 0 });
-        }
+        return Promise.all(
+          [...listeners.values()]
+            .filter((listener) => listener.event === event)
+            .map((listener) =>
+              callbacks.get(listener.handler)?.({ event, payload, id: 0 }),
+            ),
+        );
       };
       win.__emitWindowEvent = emitWindowEvent;
       win.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -138,6 +150,45 @@ export async function mockDesktop(page: Page, count: number) {
               (entry: any) => entry.id === args.operationId,
             );
             operation.status = "undone";
+            entries = originals.get(args.operationId) ?? entries;
+            return operation;
+          }
+          if (command === "execute_rename") {
+            win.__executeCalls.push(args.planId);
+            if (win.__executeDelay)
+              await new Promise((resolve) =>
+                setTimeout(resolve, win.__executeDelay),
+              );
+            const plan = plans.get(args.planId);
+            if (!plan) throw { code: "stalePlan", detail: "fixture" };
+            plans.delete(args.planId);
+            const operation = {
+              id: `operation-${win.__executeCalls.length}`,
+              created: Math.floor(Date.now() / 1000),
+              status: "completed",
+              count: plan.changes,
+              detail: "",
+              pendingPaths: [],
+            };
+            if (win.__executeError) {
+              if (win.__executeError.code === "recoveryRequired")
+                win.__historyEntries.unshift({
+                  ...operation,
+                  status: "recoveryNeeded",
+                  detail: "fixture",
+                });
+              throw win.__executeError;
+            }
+            originals.set(operation.id, entries);
+            // Reuse the backend fixture's returned plan; do not calculate rules here.
+            entries = plan.rows.map((row: any) => ({
+              ...entries.find((entry) => entry.id === row.id),
+              id: row.targetPath,
+              path: row.targetPath,
+              name: row.newName,
+            }));
+            win.__historyEntries.unshift(operation);
+            win.__executed = true;
             return operation;
           }
           if (command === "plugin:event|listen") {
@@ -158,10 +209,15 @@ export async function mockDesktop(page: Page, count: number) {
             command === "scan_folder_contents"
           ) {
             win.__scanCalls.push({ command, ...args });
+            if (win.__executed && win.__rescanError) throw win.__rescanError;
             return entries;
           }
           if (command === "plugin:window|close") {
             win.__closeCalls++;
+            return null;
+          }
+          if (command === "plugin:window|destroy") {
+            win.__destroyCalls++;
             return null;
           }
           if (command === "preview_rename") {
@@ -174,31 +230,34 @@ export async function mockDesktop(page: Page, count: number) {
             if (start === 1)
               await new Promise((resolve) => setTimeout(resolve, 900));
             const selected = new Set(args.selected);
-            return {
+            const plan = {
               id: `plan-${args.revision}`,
               revision: args.revision,
               changes: start ? selected.size : 0,
               conflicts: 0,
               rows: args.ids.map((id: string) => {
-                const e = entries[Number(id.split("-")[1])];
+                const e = entries.find((entry) => entry.id === id)!;
+                const changed = !!start && selected.has(id);
                 return {
                   id,
                   originalPath: e.path,
-                  targetPath: e.path,
+                  targetPath: changed ? `/fixtures/${start}_${e.name}` : e.path,
                   originalName: e.name,
-                  newName: start ? `${start}_${e.name}` : e.name,
+                  newName: changed ? `${start}_${e.name}` : e.name,
                   kind: "file",
                   selected: selected.has(id),
-                  status: start ? "changed" : "unchanged",
+                  status: changed ? "changed" : "unchanged",
                   error: null,
                 };
               }),
             };
+            plans.set(plan.id, plan);
+            return plan;
           }
           throw new Error(`Unexpected command ${command}`);
         },
       };
     },
-    { count, variables },
+    { count, variables, platform },
   );
 }

@@ -1,5 +1,6 @@
 use crate::model::*;
-use regex::RegexBuilder;
+use crate::template::{ExpandedTemplate, Template};
+use regex::{Regex, RegexBuilder};
 use unicode_categories::UnicodeCategories;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -100,7 +101,35 @@ fn check_selection(q: &Selection) -> Result<()> {
     }
     Ok(())
 }
+fn replacement_regex(config: &RuleConfig) -> Result<Option<Regex>> {
+    let RuleConfig::Replace {
+        find,
+        regex,
+        sensitive,
+        ..
+    } = config
+    else {
+        return Ok(None);
+    };
+    let pattern = if *regex {
+        find.clone()
+    } else {
+        regex::escape(find)
+    };
+    RegexBuilder::new(&pattern)
+        .case_insensitive(!sensitive)
+        .size_limit(4_000_000)
+        .build()
+        .map(Some)
+        .map_err(|e| AppError::new("invalidRegex", e))
+}
+
 pub fn validate(r: &RenameRule) -> Result<()> {
+    prepare(r).map(|_| ())
+}
+
+fn prepare(r: &RenameRule) -> Result<Option<Regex>> {
+    let mut replacement = None;
     if !["stem", "extension", "full"].contains(&r.scope.as_str()) {
         return Err(invalid("scope"));
     }
@@ -116,22 +145,11 @@ pub fn validate(r: &RenameRule) -> Result<()> {
             }
             check_position(position)?;
         }
-        RuleConfig::Replace {
-            find,
-            regex,
-            sensitive,
-            ..
-        } => {
+        RuleConfig::Replace { find, .. } => {
             if find.is_empty() {
                 return Err(invalid("emptyFind"));
             }
-            if *regex {
-                RegexBuilder::new(find)
-                    .case_insensitive(!sensitive)
-                    .size_limit(4_000_000)
-                    .build()
-                    .map_err(|e| AppError::new("invalidRegex", e))?;
-            }
+            replacement = replacement_regex(&r.config)?;
         }
         RuleConfig::Remove {
             mode,
@@ -176,7 +194,55 @@ pub fn validate(r: &RenameRule) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(replacement)
+}
+
+// A preview and its execution recheck share the same compiled rules.
+#[derive(Debug, Clone)]
+pub struct CompiledRule {
+    pub rule: RenameRule,
+    pub template: Option<Template>,
+    replacement: Option<Regex>,
+}
+impl CompiledRule {
+    pub fn apply(
+        &self,
+        name: &str,
+        directory: bool,
+        ordinal: usize,
+        expansion: Option<&ExpandedTemplate>,
+    ) -> Result<String> {
+        apply_scoped_prepared(
+            name,
+            directory,
+            &self.rule,
+            ordinal,
+            expansion,
+            self.replacement.as_ref(),
+        )
+    }
+}
+pub fn compile(rule_list: &[RenameRule]) -> Result<Vec<CompiledRule>> {
+    rule_list
+        .iter()
+        .map(|rule| {
+            let replacement = if rule.enabled { prepare(rule)? } else { None };
+            let template = if rule.enabled {
+                match &rule.config {
+                    RuleConfig::Add { text, .. } => Some(Template::parse(text)?),
+                    RuleConfig::Replace { replacement, .. } => Some(Template::parse(replacement)?),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            Ok(CompiledRule {
+                rule: rule.clone(),
+                template,
+                replacement,
+            })
+        })
+        .collect()
 }
 fn insert(s: &str, text: &str, p: &Position) -> String {
     if let Some(i) = position(s, p) {
@@ -187,13 +253,20 @@ fn insert(s: &str, text: &str, p: &Position) -> String {
     }
 }
 pub fn apply(s: &str, config: &RuleConfig, ordinal: usize) -> Result<String> {
-    apply_expanded(s, config, ordinal, None)
+    apply_expanded(
+        s,
+        config,
+        ordinal,
+        None,
+        replacement_regex(config)?.as_ref(),
+    )
 }
 fn apply_expanded(
     s: &str,
     config: &RuleConfig,
     ordinal: usize,
-    expansion: Option<&crate::template::ExpandedTemplate>,
+    expansion: Option<&ExpandedTemplate>,
+    replacement: Option<&Regex>,
 ) -> Result<String> {
     Ok(match config {
         RuleConfig::Add {
@@ -217,22 +290,13 @@ fn apply_expanded(
             insert(s, &text, position)
         }
         RuleConfig::Replace {
-            find,
-            replacement,
+            replacement: text,
             regex,
-            sensitive,
             occurrence,
+            ..
         } => {
-            let pattern = if *regex {
-                find.clone()
-            } else {
-                regex::escape(find)
-            };
-            let re = RegexBuilder::new(&pattern)
-                .case_insensitive(!sensitive)
-                .size_limit(4_000_000)
-                .build()
-                .map_err(|e| AppError::new("invalidRegex", e))?;
+            let re =
+                replacement.ok_or_else(|| AppError::new("internal", "replacement not compiled"))?;
             let mut out = String::new();
             let mut end = 0;
             for (i, caps) in re.captures_iter(s).enumerate() {
@@ -244,9 +308,9 @@ fn apply_expanded(
                 if let Some(expansion) = expansion {
                     out.push_str(&expansion.render(if *regex { Some(&caps) } else { None }));
                 } else if *regex {
-                    caps.expand(replacement, &mut out);
+                    caps.expand(text, &mut out);
                 } else {
-                    out.push_str(replacement);
+                    out.push_str(text);
                 }
                 end = m.end();
             }
@@ -408,18 +472,44 @@ pub fn apply_scoped_expanded(
     if !rule.enabled || (directory && rule.scope == "extension") {
         return Ok(name.into());
     }
+    apply_scoped_prepared(
+        name,
+        directory,
+        rule,
+        ordinal,
+        expansion,
+        replacement_regex(&rule.config)?.as_ref(),
+    )
+}
+fn apply_scoped_prepared(
+    name: &str,
+    directory: bool,
+    rule: &RenameRule,
+    ordinal: usize,
+    expansion: Option<&ExpandedTemplate>,
+    replacement: Option<&Regex>,
+) -> Result<String> {
+    if !rule.enabled || (directory && rule.scope == "extension") {
+        return Ok(name.into());
+    }
     if directory || rule.scope == "full" {
-        return apply_expanded(name, &rule.config, ordinal, expansion);
+        return apply_expanded(name, &rule.config, ordinal, expansion, replacement);
     }
     let split = name.rfind('.').filter(|&i| i > 0);
     match (rule.scope.as_str(), split) {
         ("stem", Some(i)) => Ok(format!(
             "{}{}",
-            apply_expanded(&name[..i], &rule.config, ordinal, expansion)?,
+            apply_expanded(&name[..i], &rule.config, ordinal, expansion, replacement)?,
             &name[i..]
         )),
         ("extension", Some(i)) => {
-            let ext = apply_expanded(&name[i + 1..], &rule.config, ordinal, expansion)?;
+            let ext = apply_expanded(
+                &name[i + 1..],
+                &rule.config,
+                ordinal,
+                expansion,
+                replacement,
+            )?;
             Ok(format!(
                 "{}{}{}",
                 &name[..i],
@@ -428,6 +518,6 @@ pub fn apply_scoped_expanded(
             ))
         }
         ("extension", None) => Ok(name.into()),
-        _ => apply_expanded(name, &rule.config, ordinal, expansion),
+        _ => apply_expanded(name, &rule.config, ordinal, expansion, replacement),
     }
 }

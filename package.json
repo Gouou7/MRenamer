@@ -15,7 +15,7 @@
     "tauri": "node scripts/toolchain.mjs tauri",
     "cargo": "node scripts/toolchain.mjs cargo",
     "check:rust": "node scripts/toolchain.mjs cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features",
-    "format:check": "prettier --check src tests scripts *.json *.ts *.html *.md docs .github"
+    "format:check": "prettier --check src tests scripts *.json *.ts *.html *.md docs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

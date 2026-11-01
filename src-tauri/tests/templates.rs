@@ -1,3 +1,4 @@
+mod common;
 use chrono::DateTime;
 use renamer_lib::{
     engine::{calculate_with_context, Engine},
@@ -303,7 +304,7 @@ fn dates_are_one_snapshot_and_new_previews_get_a_new_snapshot() {
 
 #[test]
 fn filesystem_preview_matches_execution_and_restart_undo() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let folder = temp.path().join("parent");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("a.txt"), "payload").unwrap();
@@ -330,7 +331,7 @@ fn filesystem_preview_matches_execution_and_restart_undo() {
 
 #[test]
 fn file_metadata_variables_are_read_without_fallback() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let file = temp.path().join("a.txt");
     fs::write(&file, "payload").unwrap();
     let mut engine = Engine::open(&temp.path().join("journal.db")).unwrap();
@@ -352,7 +353,7 @@ fn file_metadata_variables_are_read_without_fallback() {
 
 #[test]
 fn variable_names_keep_conflict_identity_and_rollback_checks() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let a = temp.path().join("a.txt");
     let b = temp.path().join("b.txt");
     fs::write(&a, "A").unwrap();
@@ -410,7 +411,7 @@ fn variable_names_keep_conflict_identity_and_rollback_checks() {
 
 #[test]
 fn ten_thousand_variable_names_share_one_time_snapshot() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let entries = (0..10000)
         .map(|i| {
             let mut entry = entry(&format!("image{i}.png"));

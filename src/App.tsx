@@ -305,13 +305,26 @@ export default function App() {
         planId: snapshot.id,
       });
       setMessage(t("completed", { count: operation.count }));
-      const fresh = await invoke<FileEntry[]>("scan_entries", {
-        paths: snapshot.rows.map((r) => r.targetPath),
-        contents: false,
-        recursive: false,
-      });
-      setEntries(fresh);
+      setEntries([]);
       setSelected(new Set());
+      try {
+        const fresh = await invoke<FileEntry[]>("scan_entries", {
+          paths: snapshot.rows
+            .filter((row) => !row.error)
+            .map((row) => row.targetPath),
+          contents: false,
+          recursive: false,
+        });
+        setEntries(fresh);
+      } catch (e) {
+        report({
+          code: "refreshFailed",
+          detail:
+            typeof e === "object" && e !== null && "detail" in e
+              ? String(e.detail)
+              : String(e),
+        });
+      }
     } catch (e) {
       report(e);
     } finally {

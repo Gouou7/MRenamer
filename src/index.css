@@ -137,24 +137,8 @@
   gap: 10px;
   padding: 0 0 0 10px;
 }
-.titlebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  height: 100%;
-  touch-action: none;
-}
-.titlebar-brand img {
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-}
-.titlebar-name {
-  font-size: 12px;
-}
-.window-titlebar[data-focused="false"] .titlebar-brand {
-  color: var(--muted-foreground);
+.window-titlebar[data-native-controls="macos"] {
+  padding-left: 80px;
 }
 .titlebar-drag-region {
   flex: 1;
@@ -172,11 +156,6 @@
 }
 .app-header:not(:has(.window-controls)) .header-actions {
   margin-right: 10px;
-}
-@media (max-width: 860px) {
-  .app-header .titlebar-name {
-    display: none;
-  }
 }
 .header-left,
 .header-actions {
@@ -280,7 +259,7 @@
 .library-label strong {
   display: block;
   white-space: normal;
-  line-height: 15px;
+  line-height: 16px;
   font-size: 12px;
   font-weight: 550;
 }

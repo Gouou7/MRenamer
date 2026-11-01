@@ -42,7 +42,7 @@ function run(cwd, executable, args, environment = {}) {
 }
 
 function fixture(t, commit = true) {
-  const dir = mkdtempSync(join(tmpdir(), "mrenamer-version-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "mrenamer-version-"));
   t.after(() => {
     const target = realpathSync(dir);
     assert.equal(dirname(target), realpathSync(tmpdir()));

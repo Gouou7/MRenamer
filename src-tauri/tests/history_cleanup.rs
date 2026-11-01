@@ -1,3 +1,4 @@
+mod common;
 use renamer_lib::storage::Journal;
 
 fn add(journal: &Journal, id: &str, status: &str) {
@@ -11,7 +12,7 @@ fn add(journal: &Journal, id: &str, status: &str) {
 
 #[test]
 fn clearing_one_record_removes_its_steps_and_persists_after_restart() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir().unwrap();
     let path = root.path().join("journal.db");
     let journal = Journal::open(&path).unwrap();
     add(&journal, "first", "completed");
@@ -29,7 +30,7 @@ fn clearing_one_record_removes_its_steps_and_persists_after_restart() {
 
 #[test]
 fn clearing_all_keeps_unfinished_and_unknown_records_and_their_steps() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir().unwrap();
     let path = root.path().join("journal.db");
     let journal = Journal::open(&path).unwrap();
     for status in [
@@ -64,7 +65,7 @@ fn clearing_all_keeps_unfinished_and_unknown_records_and_their_steps() {
 
 #[test]
 fn failed_cleanup_rolls_back_step_deletion() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir().unwrap();
     let journal = Journal::open(&root.path().join("journal.db")).unwrap();
     add(&journal, "record", "completed");
     journal.db.execute_batch("CREATE TRIGGER block_cleanup BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mockDesktop, openSettings } from "./helpers/desktop";
+import { mockDesktop, openSettings, addFiles } from "./helpers/desktop";
 
 for (const language of ["zh-CN", "en"]) {
   for (const theme of ["light", "dark"]) {
@@ -23,7 +23,8 @@ for (const language of ["zh-CN", "en"]) {
         "border-left-width",
         "0px",
       );
-      await expect(page.locator(".titlebar-name")).toBeHidden();
+      await expect(header.getByRole("img")).toHaveCount(0);
+      await expect(header).not.toContainText("MRenamer");
       const drag = (await page
         .getByTestId("titlebar-drag-region")
         .boundingBox())!;
@@ -80,6 +81,101 @@ for (const language of ["zh-CN", "en"]) {
     });
   }
 }
+
+for (const language of ["zh-CN", "en"]) {
+  for (const theme of ["light", "dark"]) {
+    test(`macOS reserves native controls without toolbar branding ${language} ${theme}`, async ({
+      page,
+    }) => {
+      await mockDesktop(page, 0, "MacIntel");
+      await page.addInitScript(
+        ({ language, theme }) => {
+          localStorage.setItem("renamer.language", language);
+          localStorage.setItem("renamer.theme", theme);
+        },
+        { language, theme },
+      );
+      await page.setViewportSize({ width: 760, height: 620 });
+      await page.goto("/");
+      const header = page.locator(".window-titlebar");
+      await expect(header).toHaveAttribute("data-native-controls", "macos");
+      await expect(header.locator(".window-controls")).toHaveCount(0);
+      await expect(header.getByRole("img")).toHaveCount(0);
+      await expect(header).not.toContainText("MRenamer");
+      expect(
+        (await page.getByRole("menubar").boundingBox())!.x,
+      ).toBeGreaterThanOrEqual(80);
+      for (const button of await header.locator(".header-actions button").all())
+        await expect(button).toBeInViewport();
+      const chinese = language === "zh-CN";
+      await page
+        .getByRole("menuitem", {
+          name: chinese ? "关于" : "About",
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole("menuitem", {
+          name: chinese ? "关于 MRenamer" : "About MRenamer",
+          exact: true,
+        })
+        .click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("heading")).toContainText("MRenamer");
+      await expect(dialog.locator("img")).toBeVisible();
+      expect(
+        await dialog
+          .locator("img")
+          .evaluate(
+            (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+          ),
+      ).toBeTruthy();
+      await page.evaluate(() =>
+        (window as any).__emitWindowEvent("tauri://close-requested", null),
+      );
+      expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await page.screenshot({
+        path: `.work/screenshots/macos-toolbar-${language}-${theme}.png`,
+      });
+      await page.evaluate(() =>
+        (window as any).__emitWindowEvent("tauri://close-requested", null),
+      );
+      await expect
+        .poll(() => page.evaluate(() => (window as any).__destroyCalls))
+        .toBe(1);
+    });
+  }
+}
+
+test("native close requests cannot interrupt file operations", async ({
+  page,
+}) => {
+  await mockDesktop(page, 2, "MacIntel");
+  await page.goto("/");
+  await addFiles(page);
+  await page.getByRole("button", { name: "自动编号", exact: true }).click();
+  await page.getByLabel("起始值", { exact: true }).fill("2");
+  const execute = page.getByRole("button", { name: "执行命名", exact: true });
+  await expect(execute).toBeEnabled();
+  await page.evaluate(() => {
+    (window as any).__executeDelay = 1500;
+  });
+  await execute.click();
+  await expect(execute).toBeDisabled();
+  await page.evaluate(() =>
+    (window as any).__emitWindowEvent("tauri://close-requested", null),
+  );
+  expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
+  await expect(page.locator(".status-bar")).toContainText("已重命名2项");
+  await page.evaluate(() =>
+    (window as any).__emitWindowEvent("tauri://close-requested", null),
+  );
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__destroyCalls))
+    .toBe(1);
+});
 
 test("dragging is confined to noninteractive titlebar areas and follows native window state", async ({
   page,
@@ -138,7 +234,7 @@ test("modal dialogs detach the native snap target until they close", async ({
   await expect(page.locator("#window-maximize")).toBeVisible();
   await page.getByRole("menuitem", { name: "关于", exact: true }).click();
   await page
-    .getByRole("menuitem", { name: "关于MRenamer", exact: true })
+    .getByRole("menuitem", { name: "关于 MRenamer", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.locator("#window-maximize")).toHaveCount(0);

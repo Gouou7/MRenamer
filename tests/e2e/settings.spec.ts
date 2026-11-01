@@ -153,9 +153,14 @@ for (const language of ["zh-CN", "en"]) {
         await expect(label).toHaveCSS("font-size", "12px");
       for (const field of await dialog.getByRole("combobox").all())
         await expect(field).toHaveCSS("font-size", "12px");
-      await dialog.getByRole("combobox").first().focus();
-      await page.keyboard.press("Home");
-      await page.keyboard.press("End");
+      const appearance = dialog.getByRole("combobox").first();
+      // Native option navigation is OS-owned. Verify keyboard traversal
+      // separately from choosing a value through Playwright's native select API.
+      await appearance.focus();
+      await expect(appearance).toBeFocused();
+      await appearance.press("Tab");
+      await expect(dialog.getByRole("combobox").nth(1)).toBeFocused();
+      await appearance.selectOption("system");
       await expect(dialog.getByRole("combobox").first()).toHaveValue("system");
       await dialog.getByRole("combobox").first().selectOption(theme);
       await expect(page.locator("html")).toHaveClass(

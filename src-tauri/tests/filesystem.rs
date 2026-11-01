@@ -1,6 +1,7 @@
+mod common;
+use common::tempdir;
 use renamer_lib::{engine::Engine, model::*, platform};
 use std::{fs, path::Path};
-use tempfile::tempdir;
 
 #[test]
 fn hardlink_target_outside_the_batch_is_a_conflict() {
@@ -380,6 +381,119 @@ fn conflicts_and_stale_preview_do_not_touch_files() {
     fs::write(&a, "changed").unwrap();
     assert!(e.execute(&p.id, &noop).is_err());
     assert!(!t.path().join("ok_a.txt").exists());
+}
+
+#[test]
+fn missing_selected_files_are_row_errors_and_can_be_excluded() {
+    let t = tempdir().unwrap();
+    let a = t.path().join("a.txt");
+    let b = t.path().join("b.txt");
+    fs::write(&a, "A").unwrap();
+    fs::write(&b, "B").unwrap();
+    let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+    let entries = engine
+        .scan(
+            vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
+            false,
+            false,
+            &noop,
+        )
+        .unwrap();
+    let ids = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+    fs::remove_file(&b).unwrap();
+    let plan = engine
+        .preview(ids.clone(), ids.clone(), vec![add("new_")], 1)
+        .unwrap();
+    assert_eq!(plan.conflicts, 1);
+    let missing = plan
+        .rows
+        .iter()
+        .find(|r| r.original_path == b.to_str().unwrap())
+        .unwrap();
+    assert!(missing.selected);
+    assert_eq!(missing.error.as_deref(), Some("io"));
+    assert_eq!(
+        engine.execute(&plan.id, &noop).unwrap_err().code,
+        "conflicts"
+    );
+    assert!(a.exists());
+    let plan = engine
+        .preview(ids, vec![a.to_str().unwrap().into()], vec![add("new_")], 2)
+        .unwrap();
+    assert_eq!(plan.conflicts, 0);
+    assert_eq!(plan.changes, 1);
+    engine.execute(&plan.id, &noop).unwrap();
+    assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
+}
+
+#[test]
+fn unselected_changes_after_preview_do_not_block_execution() {
+    for remove in [false, true] {
+        let t = tempdir().unwrap();
+        let a = t.path().join("a.txt");
+        let b = t.path().join("b.txt");
+        fs::write(&a, "A").unwrap();
+        fs::write(&b, "B").unwrap();
+        let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+        let entries = engine
+            .scan(
+                vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
+                false,
+                false,
+                &noop,
+            )
+            .unwrap();
+        let ids = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+        let plan = engine
+            .preview(ids, vec![a.to_str().unwrap().into()], vec![add("new_")], 1)
+            .unwrap();
+        if remove {
+            fs::remove_file(&b).unwrap();
+        } else {
+            fs::write(&b, "external change").unwrap();
+        }
+        let operation = engine.execute(&plan.id, &noop).unwrap();
+        assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
+        engine.undo(&operation.id, &noop).unwrap();
+        assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+        if !remove {
+            assert_eq!(fs::read_to_string(&b).unwrap(), "external change");
+        }
+    }
+}
+
+#[test]
+fn unselected_parent_identity_is_checked_without_requiring_unchanged_contents() {
+    for replace_parent in [false, true] {
+        let t = tempdir().unwrap();
+        let parent = t.path().join("parent");
+        fs::create_dir(&parent).unwrap();
+        let a = parent.join("a.txt");
+        fs::write(&a, "A").unwrap();
+        let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+        let entries = load(&mut engine, &parent, true);
+        let ids = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+        let plan = engine
+            .preview(ids, vec![a.to_str().unwrap().into()], vec![add("new_")], 1)
+            .unwrap();
+        if replace_parent {
+            let moved = t.path().join("moved");
+            platform::rename_no_replace(&parent, &moved).unwrap();
+            fs::create_dir(&parent).unwrap();
+            // Keep the child's file identity unchanged to isolate the parent check.
+            fs::hard_link(moved.join("a.txt"), &a).unwrap();
+            assert_eq!(
+                engine.execute(&plan.id, &noop).unwrap_err().code,
+                "stalePlan"
+            );
+            assert!(a.exists());
+            assert!(!parent.join("new_a.txt").exists());
+        } else {
+            fs::write(parent.join("unrelated.txt"), "external").unwrap();
+            engine.execute(&plan.id, &noop).unwrap();
+            assert_eq!(fs::read_to_string(parent.join("new_a.txt")).unwrap(), "A");
+        }
+    }
 }
 #[test]
 fn undo_collision_is_preflighted() {

@@ -210,9 +210,8 @@ pub struct RenamePlan {
 pub struct StoredPlan {
     pub preview: RenamePlan,
     pub entries: Vec<FileEntry>,
-    pub rules: Vec<RenameRule>,
+    pub rules: Vec<crate::rules::CompiledRule>,
     pub selected: Vec<String>,
-    pub templates: Vec<Option<crate::template::Template>>,
     pub snapshot: crate::template::TemplateSnapshot,
 }
 

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useRef,
   useState,
   type ReactNode,
   type MouseEvent,
@@ -10,11 +11,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTranslation } from "react-i18next";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { cn } from "cn";
-import appIcon from "../../assets/icon.svg";
 import { Button } from "@/components/ui/button";
 
 type Props = {
-  title: string;
   className?: string;
   children?: ReactNode;
   actions?: ReactNode;
@@ -25,7 +24,6 @@ type Props = {
 };
 
 export function WindowTitlebar({
-  title,
   className,
   children,
   actions,
@@ -36,6 +34,9 @@ export function WindowTitlebar({
 }: Props) {
   const { t } = useTranslation();
   const desktop = isTauri();
+  const nativeControls = desktop && navigator.platform.startsWith("Mac");
+  const closeBlocked = useRef(false);
+  closeBlocked.current = blocked || closeDisabled;
   const [maximized, setMaximized] = useState(false);
   const [focused, setFocused] = useState(true);
   useEffect(() => {
@@ -57,6 +58,12 @@ export function WindowTitlebar({
       if (cancelled) unlisten();
       else cleanups.push(unlisten);
     };
+    void window
+      .onCloseRequested((event) => {
+        if (closeBlocked.current) event.preventDefault();
+      })
+      .then(keep)
+      .catch(report);
     void window
       .onResized(update)
       .then((unlisten) => {
@@ -108,12 +115,9 @@ export function WindowTitlebar({
     <header
       className={cn("window-titlebar", className)}
       data-focused={focused}
+      data-native-controls={nativeControls ? "macos" : undefined}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <div className="titlebar-brand" {...dragProps}>
-        <img src={appIcon} alt="" draggable={false} />
-        <span className="titlebar-name">{title}</span>
-      </div>
       {children}
       <div
         className="titlebar-drag-region"
@@ -121,7 +125,7 @@ export function WindowTitlebar({
         {...dragProps}
       />
       {actions}
-      {desktop && (
+      {desktop && !nativeControls && (
         <div
           className="window-controls"
           role="group"

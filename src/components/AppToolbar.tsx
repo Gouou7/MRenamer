@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, History, LoaderCircle } from "lucide-react";
 import { appVersion } from "@/lib/version";
+import appLogo from "../../assets/logo.png";
 import { Button } from "@/components/ui/button";
 import { WindowTitlebar } from "@/components/WindowTitlebar";
 import {
@@ -48,7 +49,6 @@ export function AppToolbar(props: Props) {
     <>
       <WindowTitlebar
         className="app-header"
-        title="MRenamer"
         blocked={props.modalOpen || aboutOpen}
         closeDisabled={props.busy}
         onClose={props.onExit}
@@ -168,6 +168,12 @@ export function AppToolbar(props: Props) {
       </WindowTitlebar>
       <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
         <DialogContent showCloseButton={false}>
+          <img
+            src={appLogo}
+            alt=""
+            draggable={false}
+            className="h-auto w-48 max-w-full"
+          />
           <DialogHeader>
             <DialogTitle>{t("aboutApp")}</DialogTitle>
             <DialogDescription>{t("aboutDescription")}</DialogDescription>

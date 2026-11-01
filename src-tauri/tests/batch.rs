@@ -1,3 +1,4 @@
+mod common;
 use renamer_lib::{engine::calculate, model::*};
 use std::path::Path;
 fn numbered(per_directory: bool) -> RenameRule {
@@ -37,7 +38,7 @@ fn entry(root: &Path, name: &str) -> FileEntry {
 }
 #[test]
 fn ten_thousand_rows_are_numbered_in_input_order() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let entries = (0..10000)
         .map(|i| entry(temp.path(), &format!("图像{i}.png")))
         .collect::<Vec<_>>();
@@ -50,9 +51,37 @@ fn ten_thousand_rows_are_numbered_in_input_order() {
     assert_eq!(plan.rows[9999].new_name, "10000图像9999.png");
     println!("10000-row Rust preview: {:?}", started.elapsed());
 }
+
+#[test]
+fn ten_thousand_rows_share_a_compiled_replacement_rule() {
+    let temp = common::tempdir().unwrap();
+    let entries = (0..10000)
+        .map(|i| entry(temp.path(), &format!("image{i}.txt")))
+        .collect::<Vec<_>>();
+    let ids = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+    let rule = RenameRule {
+        id: "replace".into(),
+        enabled: true,
+        scope: "stem".into(),
+        config: RuleConfig::Replace {
+            find: "^IMAGE([0-9]+)$".into(),
+            replacement: "photo_${1}".into(),
+            regex: true,
+            sensitive: false,
+            occurrence: 0,
+        },
+    };
+    let started = std::time::Instant::now();
+    let plan = calculate(&entries, &ids, &[rule], 1).unwrap();
+    assert_eq!(plan.changes, 10000);
+    assert_eq!(plan.conflicts, 0);
+    assert_eq!(plan.rows[0].new_name, "photo_0.txt");
+    assert_eq!(plan.rows[9999].new_name, "photo_9999.txt");
+    println!("10000-row regex preview: {:?}", started.elapsed());
+}
 #[test]
 fn per_directory_numbering_and_unselected_rows() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let entries = [
         entry(temp.path(), "a/one.png"),
         entry(temp.path(), "a/skip.png"),
@@ -72,7 +101,7 @@ fn per_directory_numbering_and_unselected_rows() {
 }
 #[test]
 fn clearing_then_numbering_is_valid_but_final_empty_is_not() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let e = entry(temp.path(), "one.txt");
     let ids = vec![e.id.clone()];
     let clear = RenameRule {
@@ -100,7 +129,7 @@ fn clearing_then_numbering_is_valid_but_final_empty_is_not() {
 
 #[test]
 fn alphabetic_numbering_restarts_per_directory_and_skips_unselected_rows() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = common::tempdir().unwrap();
     let entries = [
         entry(temp.path(), "a/one.png"),
         entry(temp.path(), "a/skip.png"),

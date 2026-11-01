@@ -1,4 +1,4 @@
-use crate::model::{AppError, FileEntry, RenameRule, Result, RuleConfig};
+use crate::model::{AppError, FileEntry, Result};
 use chrono::{DateTime, FixedOffset, Local};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path, sync::OnceLock};
@@ -146,23 +146,6 @@ impl Template {
             .collect::<Result<Vec<_>>>()
             .map(ExpandedTemplate)
     }
-}
-
-pub fn compile(rule_list: &[RenameRule]) -> Result<Vec<Option<Template>>> {
-    rule_list
-        .iter()
-        .map(|rule| {
-            if !rule.enabled {
-                return Ok(None);
-            }
-            crate::rules::validate(rule)?;
-            match &rule.config {
-                RuleConfig::Add { text, .. } => Template::parse(text).map(Some),
-                RuleConfig::Replace { replacement, .. } => Template::parse(replacement).map(Some),
-                _ => Ok(None),
-            }
-        })
-        .collect()
 }
 
 fn split_name(name: &str, directory: bool) -> (&str, &str) {

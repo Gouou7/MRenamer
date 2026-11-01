@@ -1,3 +1,4 @@
+mod common;
 use renamer_lib::{
     engine::Engine,
     storage::{history_path, Journal},
@@ -6,7 +7,7 @@ use std::fs;
 
 #[test]
 fn keeps_legacy_history_without_replacing_current_history() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir().unwrap();
     let current_dir = root.path().join("dev.govo.mrenamer");
     let legacy_dir = root.path().join("app.renamer.desktop");
     fs::create_dir_all(&current_dir).unwrap();
@@ -24,7 +25,7 @@ fn keeps_legacy_history_without_replacing_current_history() {
 
 #[test]
 fn upgraded_engine_reads_existing_operation_history() {
-    let root = tempfile::tempdir().unwrap();
+    let root = common::tempdir().unwrap();
     let current_dir = root.path().join("dev.govo.mrenamer");
     let legacy_dir = root.path().join("app.renamer.desktop");
     fs::create_dir_all(&current_dir).unwrap();

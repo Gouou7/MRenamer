@@ -73,6 +73,9 @@ for (const language of ["zh-CN", "en"]) {
       });
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport();
+      // Enter the scrollable submenu before taking a full-page screenshot;
+      // keeping the pointer on its parent trigger can close it during layout.
+      await last.hover();
       expect(
         await submenu.evaluate(
           (element) => element.scrollHeight > element.clientHeight,
@@ -210,6 +213,61 @@ test("templates are sent to Rust only for supported fields and errors include va
   });
   await replacement.fill("<Date>");
   await expect(page.locator(".status-error")).toHaveCount(0);
+});
+
+test("delayed copy preserves a newer caret for the next paste", async ({
+  page,
+}) => {
+  await mockDesktop(page, 0);
+  await page.goto("/");
+  await page.getByRole("button", { name: "添加与补齐", exact: true }).click();
+  const field = page.getByLabel("内容", { exact: true });
+  await field.fill("abcdef");
+  await page.evaluate(() => {
+    (window as any).__clipboardDelay = 500;
+  });
+  await selection(field, 0, 3);
+  await menu(field, page);
+  await page.getByRole("menuitem", { name: "复制", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__clipboardCalls.length))
+    .toBe(1);
+  await selection(field, 6);
+  await expect(field).toHaveJSProperty("readOnly", false);
+  expect(
+    await field.evaluate((el: HTMLInputElement) => [
+      el.selectionStart,
+      el.selectionEnd,
+    ]),
+  ).toEqual([6, 6]);
+  await menu(field, page);
+  await page.getByRole("menuitem", { name: "粘贴", exact: true }).click();
+  await expect(field).toHaveValue("abcdefabc");
+});
+
+test("a pending paste does not replace a newer selection", async ({ page }) => {
+  await mockDesktop(page, 0);
+  await page.goto("/");
+  await page.getByRole("button", { name: "添加与补齐", exact: true }).click();
+  const field = page.getByLabel("内容", { exact: true });
+  await field.fill("abcdef");
+  await page.evaluate(() => {
+    (window as any).__clipboardDelay = 500;
+    (window as any).__clipboardText = "paste";
+  });
+  await selection(field, 0, 3);
+  await menu(field, page);
+  await page.getByRole("menuitem", { name: "粘贴", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__clipboardCalls.length))
+    .toBe(1);
+  await selection(field, 6);
+  await expect(field).toHaveJSProperty("readOnly", false);
+  await expect(field).toHaveValue("abcdef");
+  expect(
+    await field.evaluate((el: HTMLInputElement) => el.selectionStart),
+  ).toBe(6);
+  await expect(page.getByRole("alert")).toBeVisible();
 });
 
 test("a pending clipboard action cannot change another rule", async ({

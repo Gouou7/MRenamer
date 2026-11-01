@@ -42,10 +42,12 @@ export function TemplateField({
     latestOnChange.current = onChange;
   }, [onChange]);
   const selection = useRef({ start: 0, end: 0, value });
+  const interaction = useRef(0);
   const [selected, setSelected] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const captureSelection = () => {
+    ++interaction.current;
     const element = input.current;
     if (!element) return;
     selection.current = {
@@ -57,8 +59,14 @@ export function TemplateField({
   };
   const restoreSelection = (start: number, end = start) => {
     const element = input.current;
+    const current = interaction.current;
     requestAnimationFrame(() => {
-      if (element !== input.current || !element || element.matches(":disabled"))
+      if (
+        current !== interaction.current ||
+        element !== input.current ||
+        !element ||
+        element.matches(":disabled")
+      )
         return;
       element.focus({ preventScroll: true });
       element.setSelectionRange(start, end);
@@ -87,8 +95,16 @@ export function TemplateField({
         setError("clipboardChanged");
         return;
       }
-      if (action === "copy") restoreSelection(saved.start, saved.end);
-      else {
+      // Copy never changes the input: menu focus restoration already preserves
+      // its selection. Restoring an old range after await can erase a newer caret.
+      if (action !== "copy") {
+        if (
+          element.selectionStart !== saved.start ||
+          element.selectionEnd !== saved.end
+        ) {
+          setError("clipboardChanged");
+          return;
+        }
         selection.current = saved;
         // Match single-line input paste behavior rather than inserting hidden newlines.
         replaceSelection(text.replace(/[\r\n]/g, ""));
@@ -96,7 +112,6 @@ export function TemplateField({
     } catch {
       if (element === input.current) {
         setError("clipboardFailed");
-        restoreSelection(saved.start, saved.end);
       }
     } finally {
       setPending(false);
@@ -120,6 +135,7 @@ export function TemplateField({
               onChange(event.target.value);
             }}
             onKeyDown={(event) => {
+              ++interaction.current;
               if (
                 event.key === "ContextMenu" ||
                 (event.shiftKey && event.key === "F10")
@@ -136,6 +152,7 @@ export function TemplateField({
                 );
               }
             }}
+            onPointerDown={() => ++interaction.current}
           />
         </ContextMenuTrigger>
         <ContextMenuContent finalFocus={input}>
