@@ -60,7 +60,7 @@ import {
   type HistoryEntry,
   type Progress,
 } from "@/lib/types";
-import { orderEntries } from "@/lib/order";
+import { moveEntry, orderEntries } from "@/lib/order";
 import { useSidebarLayout } from "@/lib/use-sidebar-layout";
 import { useSystemAccent } from "@/lib/use-system-accent";
 import { VariableCatalogProvider } from "@/lib/variables";
@@ -602,6 +602,13 @@ export default function App() {
                       disabled={busy}
                       sorting={sorting}
                       onSorting={setSorting}
+                      onReorder={(activeId, targetId) => {
+                        if (locked.current) return;
+                        const next = moveEntry(ordered, activeId, targetId);
+                        if (next === ordered) return;
+                        setEntries(next);
+                        setSorting([]);
+                      }}
                     />
                   ) : (
                     <Empty>

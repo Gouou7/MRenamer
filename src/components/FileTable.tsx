@@ -1,4 +1,23 @@
-import { useMemo, useRef } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  useDraggable,
+  useDroppable,
+  rectIntersection,
+  type KeyboardCoordinateGetter,
+} from "@dnd-kit/core";
 import {
   flexRender,
   useReactTable,
@@ -6,6 +25,7 @@ import {
   type ColumnDef,
   type SortingState,
   type OnChangeFn,
+  type Row,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
@@ -29,6 +49,109 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import type { PreviewRow } from "@/lib/types";
+
+const rowHeight = 26;
+const dropAreaId = "preview-files";
+
+function FileDropBody({
+  body,
+  height,
+  disabled,
+  children,
+}: {
+  body: RefObject<HTMLTableSectionElement | null>;
+  height: number;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  // The drop target stays inside the viewport so dnd-kit finds its scrolling ancestor.
+  const { setNodeRef } = useDroppable({ id: dropAreaId, disabled });
+  const setRef = useCallback(
+    (node: HTMLTableSectionElement | null) => {
+      body.current = node;
+      setNodeRef(node);
+    },
+    [body, setNodeRef],
+  );
+  return (
+    <TableBody ref={setRef} style={{ height }}>
+      {children}
+    </TableBody>
+  );
+}
+
+function DraggableFileRow({
+  row,
+  start,
+  selected,
+  disabled,
+}: {
+  row: Row<PreviewRow>;
+  start: number;
+  selected: boolean;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } =
+    useDraggable({
+      id: row.original.id,
+      disabled,
+      data: { name: row.original.originalName },
+    });
+  const setRef = useCallback(
+    (node: HTMLTableRowElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setNodeRef, setActivatorNodeRef],
+  );
+  return (
+    <TableRow
+      ref={setRef}
+      className="file-draggable-row"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      aria-selected={selected}
+      aria-label={t("dragFile", { name: row.original.originalName })}
+      aria-roledescription={t("fileDraggableRow")}
+      aria-describedby={attributes["aria-describedby"]}
+      onPointerDown={(event) => {
+        if (
+          disabled ||
+          (event.target as Element).closest(
+            "button, input, a, select, textarea, [role=checkbox], [contenteditable=true]",
+          )
+        )
+          return;
+        if (event.button === 0)
+          event.currentTarget.focus({ preventScroll: true });
+        listeners?.onPointerDown?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget) listeners?.onKeyDown?.(event);
+      }}
+      data-row-id={row.original.id}
+      data-selected={selected}
+      data-dragging={isDragging || undefined}
+      style={{ height: rowHeight, transform: `translateY(${start}px)` }}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <TableCell
+          key={cell.id}
+          style={{ width: cell.column.getSize() }}
+          title={
+            typeof cell.getValue() === "string"
+              ? cell.getValue<string>()
+              : undefined
+          }
+        >
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+}
+
 export function FileTable({
   rows,
   selected,
@@ -36,6 +159,7 @@ export function FileTable({
   disabled,
   sorting,
   onSorting,
+  onReorder,
 }: {
   rows: PreviewRow[];
   selected: Set<string>;
@@ -43,9 +167,73 @@ export function FileTable({
   disabled: boolean;
   sorting: SortingState;
   onSorting: OnChangeFn<SortingState>;
+  onReorder: (activeId: string, targetId: string) => void;
 }) {
   const { t } = useTranslation();
   const scroll = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLTableSectionElement>(null);
+  const [active, setActive] = useState<PreviewRow | null>(null);
+  const [insertionIndex, setInsertionIndex] = useState<number | null>(null);
+  const target = useRef<number | null>(null);
+  const dragY = useRef<number | null>(null);
+  const dragName = useRef("");
+  const keyboardDrag = useRef(false);
+  const sourceIndex = useRef(0);
+  const pointerInside = useRef(false);
+  const updateTarget = useCallback(() => {
+    if (
+      keyboardDrag.current ||
+      dragY.current === null ||
+      !body.current ||
+      !rows.length
+    )
+      return;
+    if (!pointerInside.current) {
+      target.current = null;
+      setInsertionIndex(null);
+      return;
+    }
+    const gap = Math.max(
+      0,
+      Math.min(
+        rows.length,
+        Math.round(
+          (dragY.current - body.current.getBoundingClientRect().top) /
+            rowHeight,
+        ),
+      ),
+    );
+    target.current = gap > sourceIndex.current ? gap - 1 : gap;
+    setInsertionIndex(target.current === sourceIndex.current ? null : gap);
+  }, [rows.length]);
+  const keyboardCoordinates: KeyboardCoordinateGetter = (
+    event,
+    { currentCoordinates },
+  ) => {
+    const index = target.current;
+    if (index === null || !["ArrowUp", "ArrowDown"].includes(event.code))
+      return;
+    const step = event.code === "ArrowUp" ? -1 : 1;
+    if (index + step < 0 || index + step >= rows.length)
+      return currentCoordinates;
+    target.current = index + step;
+    const gap =
+      target.current > sourceIndex.current
+        ? target.current + 1
+        : target.current;
+    setInsertionIndex(target.current === sourceIndex.current ? null : gap);
+    return {
+      x: currentCoordinates.x,
+      y: currentCoordinates.y + step * rowHeight,
+    };
+  };
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: keyboardCoordinates,
+      scrollBehavior: "auto",
+    }),
+  );
   const columns = useMemo<ColumnDef<PreviewRow>[]>(
     () => [
       {
@@ -173,6 +361,7 @@ export function FileTable({
     data: rows,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.id,
     manualSorting: true,
     state: { sorting },
     onSortingChange: onSorting,
@@ -183,75 +372,206 @@ export function FileTable({
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroll.current,
-    estimateSize: () => 26,
+    estimateSize: () => rowHeight,
+    getItemKey: (index) => rows[index].id,
     overscan: 12,
   });
   return (
-    <div className="file-scroll" ref={scroll} data-testid="file-scroll">
-      <Table className="file-table" style={{ width: table.getTotalSize() }}>
-        <TableHeader>
-          {table.getHeaderGroups().map((group) => (
-            <TableRow key={group.id}>
-              {group.headers.map((h) => (
-                <TableHead key={h.id} style={{ width: h.getSize() }}>
-                  <div className="flex w-full items-center gap-2">
-                    {h.column.getCanSort() ? (
-                      <button
-                        className="column-sort"
-                        onClick={h.column.getToggleSortingHandler()}
-                      >
-                        {flexRender(h.column.columnDef.header, h.getContext())}
-                        <ArrowDownUp />
-                      </button>
-                    ) : (
-                      flexRender(h.column.columnDef.header, h.getContext())
-                    )}
-                  </div>
-                  {h.column.getCanResize() && (
-                    <div
-                      role="separator"
-                      aria-label={String(h.column.columnDef.header)}
-                      aria-orientation="vertical"
-                      className="column-resizer"
-                      onMouseDown={h.getResizeHandler()}
-                      onTouchStart={h.getResizeHandler()}
-                    />
-                  )}
-                </TableHead>
-              ))}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody style={{ height: virtual.getTotalSize() }}>
-          {virtual.getVirtualItems().map((item) => {
-            const row = table.getRowModel().rows[item.index];
-            return (
-              <TableRow
-                key={row.id}
-                data-selected={selected.has(row.original.id)}
-                style={{
-                  height: item.size,
-                  transform: `translateY(${item.start}px)`,
-                }}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell
-                    key={cell.id}
-                    style={{ width: cell.column.getSize() }}
-                    title={
-                      typeof cell.getValue() === "string"
-                        ? cell.getValue<string>()
-                        : undefined
+    <DndContext
+      sensors={sensors}
+      modifiers={[(args) => ({ ...args.transform, x: 0 })]}
+      collisionDetection={(args) => {
+        if (!args.pointerCoordinates) return rectIntersection(args);
+        const viewport = scroll.current?.getBoundingClientRect();
+        const headerBottom = scroll.current
+          ?.querySelector("thead")
+          ?.getBoundingClientRect().bottom;
+        const point = args.pointerCoordinates;
+        dragY.current = point.y;
+        if (
+          !viewport ||
+          point.x < viewport.left ||
+          point.x > viewport.right ||
+          point.y < Math.max(headerBottom ?? viewport.top, viewport.top) ||
+          point.y > viewport.bottom
+        ) {
+          pointerInside.current = false;
+          return [];
+        }
+        pointerInside.current = true;
+        return [{ id: dropAreaId }];
+      }}
+      accessibility={{
+        screenReaderInstructions: { draggable: t("fileDragInstructions") },
+        announcements: {
+          onDragOver: ({ active }) =>
+            t("fileDragMove", {
+              name: active.data.current?.name ?? dragName.current,
+              position: (target.current ?? 0) + 1,
+            }),
+          onDragStart: ({ active }) =>
+            t("fileDragStart", {
+              name: active.data.current?.name ?? dragName.current,
+              position: rows.findIndex((row) => row.id === active.id) + 1,
+            }),
+          onDragMove: ({ active }) =>
+            t("fileDragMove", {
+              name: active.data.current?.name ?? dragName.current,
+              position: (target.current ?? 0) + 1,
+            }),
+          onDragEnd: ({ active }) =>
+            t(target.current !== null ? "fileDragEnd" : "fileDragCancel", {
+              name: active.data.current?.name ?? dragName.current,
+              position: (target.current ?? 0) + 1,
+            }),
+          onDragCancel: ({ active }) =>
+            t("fileDragCancel", {
+              name: active.data.current?.name ?? dragName.current,
+            }),
+        },
+      }}
+      onDragStart={({ active: drag, activatorEvent }) => {
+        const row = rows.find((row) => row.id === drag.id);
+        if (!row) return;
+        setActive(row);
+        dragName.current = row.originalName;
+        keyboardDrag.current = activatorEvent instanceof KeyboardEvent;
+        const index = rows.indexOf(row);
+        sourceIndex.current = index;
+        target.current = index;
+        setInsertionIndex(null);
+      }}
+      onDragMove={updateTarget}
+      onDragCancel={() => {
+        setActive(null);
+        setInsertionIndex(null);
+        target.current = null;
+        dragY.current = null;
+        keyboardDrag.current = false;
+      }}
+      onDragEnd={({ active: drag, over }) => {
+        if (!keyboardDrag.current) updateTarget();
+        const index = target.current;
+        // Keyboard positions remain valid when virtual rows scroll out of the DOM.
+        const accepted =
+          !disabled &&
+          (keyboardDrag.current || over?.id === dropAreaId) &&
+          index !== null &&
+          !!rows[index];
+        setActive(null);
+        setInsertionIndex(null);
+        dragY.current = null;
+        keyboardDrag.current = false;
+        if (!accepted || index === null) {
+          target.current = null;
+          return;
+        }
+        onReorder(String(drag.id), rows[index].id);
+        requestAnimationFrame(() => {
+          virtual.scrollToIndex(index, { align: "auto" });
+          requestAnimationFrame(() => {
+            scroll.current
+              ?.querySelector<HTMLTableRowElement>(
+                `[data-row-id="${CSS.escape(String(drag.id))}"]`,
+              )
+              ?.focus({ preventScroll: true });
+          });
+        });
+      }}
+    >
+      <div
+        className="file-scroll"
+        ref={scroll}
+        onScroll={updateTarget}
+        data-testid="file-scroll"
+      >
+        <Table className="file-table" style={{ width: table.getTotalSize() }}>
+          <TableHeader>
+            {table.getHeaderGroups().map((group) => (
+              <TableRow key={group.id}>
+                {group.headers.map((h) => (
+                  <TableHead
+                    key={h.id}
+                    style={{ width: h.getSize() }}
+                    aria-sort={
+                      h.column.getIsSorted() === "asc"
+                        ? "ascending"
+                        : h.column.getIsSorted() === "desc"
+                          ? "descending"
+                          : undefined
                     }
                   >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
+                    <div className="flex w-full items-center gap-2">
+                      {h.column.getCanSort() ? (
+                        <button
+                          className="column-sort"
+                          disabled={disabled || active !== null}
+                          onClick={h.column.getToggleSortingHandler()}
+                        >
+                          {flexRender(
+                            h.column.columnDef.header,
+                            h.getContext(),
+                          )}
+                          <ArrowDownUp />
+                        </button>
+                      ) : (
+                        flexRender(h.column.columnDef.header, h.getContext())
+                      )}
+                    </div>
+                    {h.column.getCanResize() && (
+                      <div
+                        role="separator"
+                        aria-label={String(h.column.columnDef.header)}
+                        aria-orientation="vertical"
+                        className="column-resizer"
+                        onMouseDown={h.getResizeHandler()}
+                        onTouchStart={h.getResizeHandler()}
+                      />
+                    )}
+                  </TableHead>
                 ))}
               </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+            ))}
+          </TableHeader>
+          <FileDropBody
+            body={body}
+            height={virtual.getTotalSize()}
+            disabled={disabled}
+          >
+            {virtual.getVirtualItems().map((item) => {
+              const row = table.getRowModel().rows[item.index];
+              return (
+                <DraggableFileRow
+                  key={row.id}
+                  row={row}
+                  start={item.start}
+                  selected={selected.has(row.original.id)}
+                  disabled={disabled}
+                />
+              );
+            })}
+            {active && insertionIndex !== null && (
+              <TableRow
+                className="file-insertion-marker"
+                aria-hidden="true"
+                data-insertion-index={insertionIndex}
+                style={{
+                  transform: `translateY(${insertionIndex * rowHeight}px)`,
+                }}
+              >
+                <TableCell colSpan={columns.length} />
+              </TableRow>
+            )}
+          </FileDropBody>
+        </Table>
+      </div>
+      <DragOverlay dropAnimation={null}>
+        {active && (
+          <div className="file-drag-overlay">
+            <span>{active.originalName}</span>
+          </div>
+        )}
+      </DragOverlay>
+    </DndContext>
   );
 }
