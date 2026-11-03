@@ -17,6 +17,7 @@ import {
   useDroppable,
   rectIntersection,
   type KeyboardCoordinateGetter,
+  type Modifier,
 } from "@dnd-kit/core";
 import {
   flexRender,
@@ -52,6 +53,23 @@ import type { PreviewRow } from "@/lib/types";
 
 const rowHeight = 26;
 const dropAreaId = "preview-files";
+
+const followPointer: Modifier = ({
+  activatorEvent,
+  transform,
+  overlayNodeRect,
+  windowRect,
+}) => {
+  if (!(activatorEvent instanceof PointerEvent)) return transform;
+  const x = activatorEvent.clientX + transform.x + 12;
+  const width =
+    overlayNodeRect?.width ?? Math.min(360, (windowRect?.width ?? 392) - 32);
+  return {
+    ...transform,
+    x: Math.max(8, Math.min(x, windowRect ? windowRect.width - width - 8 : x)),
+    y: activatorEvent.clientY + transform.y + 12,
+  };
+};
 
 function FileDropBody({
   body,
@@ -379,7 +397,6 @@ export function FileTable({
   return (
     <DndContext
       sensors={sensors}
-      modifiers={[(args) => ({ ...args.transform, x: 0 })]}
       collisionDetection={(args) => {
         if (!args.pointerCoordinates) return rectIntersection(args);
         const viewport = scroll.current?.getBoundingClientRect();
@@ -565,7 +582,16 @@ export function FileTable({
           </FileDropBody>
         </Table>
       </div>
-      <DragOverlay dropAnimation={null}>
+      <DragOverlay
+        dropAnimation={null}
+        modifiers={[followPointer]}
+        // Pointer coordinates use the viewport origin, independent of virtual row transforms.
+        style={
+          keyboardDrag.current
+            ? undefined
+            : { top: 0, left: 0, width: "max-content", height: "auto" }
+        }
+      >
         {active && (
           <div className="file-drag-overlay">
             <span>{active.originalName}</span>

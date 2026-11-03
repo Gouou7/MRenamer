@@ -6,6 +6,23 @@ const row = (page: Page, id: number) =>
 const surface = (page: Page, id: number) => row(page, id).locator("td").nth(2);
 const ids = (page: Page) =>
   page.evaluate(() => (window as any).__previewRequests.at(-1)?.ids);
+async function expectOverlayBelowPointer(page: Page, x: number, y: number) {
+  const overlay = page.locator(".file-drag-overlay");
+  await expect(overlay).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = (await overlay.boundingBox())!;
+      return Math.abs(box.y - (y + 12));
+    })
+    .toBeLessThan(2);
+  const box = (await overlay.boundingBox())!;
+  // The label begins beside the pointer, or shifts left to stay inside the window.
+  expect(box.x).toBeLessThanOrEqual(x + 13);
+  expect(box.x + box.width).toBeGreaterThan(x);
+  const width = await page.evaluate(() => innerWidth);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+}
 async function keyboardStart(page: Page, id: number) {
   await row(page, id).focus();
   await page.keyboard.press("Space");
@@ -61,6 +78,11 @@ for (const language of ["zh-CN", "en"]) {
       );
       await expect(page.locator(".file-drag-overlay")).toContainText(
         "image0.png",
+      );
+      await expectOverlayBelowPointer(
+        page,
+        source.x + source.width / 2,
+        target.y + target.height - 3,
       );
       await expect(page.locator(".file-insertion-marker")).toHaveAttribute(
         "data-insertion-index",
@@ -124,6 +146,42 @@ test("keyboard reorder supports confirmation and cancellation", async ({
   await expect
     .poll(() => ids(page))
     .toEqual(["file-1", "file-2", "file-0", "file-3", "file-4"]);
+});
+
+test("drag label follows both pointer axes from any virtual row and column", async ({
+  page,
+}) => {
+  await mockDesktop(page, 10000);
+  await page.goto("/");
+  await addFiles(page);
+  await page.getByTestId("file-scroll").evaluate((element) => {
+    element.scrollTop = 5200;
+  });
+  const source = row(page, 205).locator("td").nth(3);
+  await expect(source).toBeVisible();
+  const start = (await source.boundingBox())!;
+  let x = start.x + 60;
+  let y = start.y + start.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const [dx, dy] of [
+    [80, 35],
+    [-160, -20],
+    [220, 15],
+  ]) {
+    x += dx;
+    y += dy;
+    await page.mouse.move(x, y, { steps: 8 });
+    await expectOverlayBelowPointer(page, x, y);
+    const overlay = (await page.locator(".file-drag-overlay").boundingBox())!;
+    expect(Math.abs(overlay.x - (x + 12))).toBeLessThan(2);
+  }
+  x = await page.evaluate(() => innerWidth - 20);
+  await page.mouse.move(x, y, { steps: 8 });
+  await expectOverlayBelowPointer(page, x, y);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".file-drag-overlay")).toHaveCount(0);
 });
 
 for (const after of [false, true]) {
@@ -216,10 +274,20 @@ test("virtual scrolling keeps a drag alive after its source row unmounts", async
   });
   await expect(row(page, 0)).toHaveCount(0);
   await expect(row(page, 9999)).toBeVisible();
+  await expectOverlayBelowPointer(
+    page,
+    start.x + start.width / 2,
+    start.y + 40,
+  );
   const end = (await row(page, 9999).boundingBox())!;
   await page.mouse.move(start.x + start.width / 2, end.y + end.height - 3, {
     steps: 8,
   });
+  await expectOverlayBelowPointer(
+    page,
+    start.x + start.width / 2,
+    end.y + end.height - 3,
+  );
   await page.mouse.up();
   await expect
     .poll(async () => (await ids(page))?.slice(-2))

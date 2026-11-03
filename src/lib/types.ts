@@ -1,3 +1,5 @@
+import { formatLetterStart } from "./numbering";
+
 export type Position = {
   mode: string;
   index: number;
@@ -193,7 +195,7 @@ export function summarize(
     case "number":
       return c.style === "numeric"
         ? `${tr("start")} ${c.start} · ${tr("width")} ${c.width}`
-        : `${tr(c.style === "upper" ? "numberUpper" : "numberLower")} · ${tr("start")} ${c.start}`;
+        : `${tr(c.style === "upper" ? "numberUpper" : "numberLower")} · ${tr("start")} ${formatLetterStart(c.start, c.style)}`;
     case "move":
       return `${tr(c.left ? "left" : "right")} ${c.distance}`;
     case "case":

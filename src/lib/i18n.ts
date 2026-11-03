@@ -144,7 +144,7 @@ const zh = {
   numberNumeric: "数字",
   numberUpper: "大写字母",
   numberLower: "小写字母",
-  numberLettersHelp: "起始值1对应A或a，26对应Z或z，27起为AA或aa",
+  numberLettersHelp: "输入字母起始值，如A、Z、AA或a、z、aa",
   step: "步长",
   width: "最小位数",
   fill: "补位字符",
@@ -380,8 +380,7 @@ const en = {
   numberNumeric: "Numbers",
   numberUpper: "Uppercase letters",
   numberLower: "Lowercase letters",
-  numberLettersHelp:
-    "Start at 1 for A or a, 26 for Z or z, and 27 for AA or aa",
+  numberLettersHelp: "Enter a starting letter, such as A, Z, AA or a, z, aa",
   step: "Increment",
   width: "Minimum digits",
   fill: "Padding character",

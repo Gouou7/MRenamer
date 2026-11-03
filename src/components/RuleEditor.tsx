@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Field,
@@ -21,6 +21,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { TemplateField } from "@/components/TemplateField";
 import type { Position, Selection, RenameRule, RuleConfig } from "@/lib/types";
+import { formatLetterStart, parseLetterStart } from "@/lib/numbering";
 
 export function Choice({
   label,
@@ -129,6 +130,49 @@ export function TextField({
         disabled={disabled}
       />
       {help && <FieldDescription>{help}</FieldDescription>}
+    </Field>
+  );
+}
+function LetterStartField({
+  value,
+  style,
+  onChange,
+}: {
+  value: number;
+  style: "upper" | "lower";
+  onChange: (start: number) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [draft, setDraft] = useState({
+    value,
+    text: formatLetterStart(value, style),
+  });
+  const text =
+    draft.value === value ? draft.text : formatLetterStart(value, style);
+  const invalid = parseLetterStart(text) === null;
+  return (
+    <Field data-invalid={invalid}>
+      <FieldLabel htmlFor={id}>{t("start")}</FieldLabel>
+      <Input
+        id={id}
+        value={text}
+        aria-invalid={invalid}
+        autoCapitalize="off"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => {
+          const text = event.target.value;
+          // Zero keeps an incomplete or invalid field invalid in Rust as well.
+          const start = parseLetterStart(text) ?? 0;
+          setDraft({ value: start, text });
+          onChange(start);
+        }}
+        onBlur={() => {
+          if (!invalid)
+            setDraft({ value, text: formatLetterStart(value, style) });
+        }}
+      />
     </Field>
   );
 }
@@ -437,13 +481,22 @@ export function RuleEditor({
               }
             />
             <FieldGroup className="grid grid-cols-2 gap-3">
-              <TextField
-                label={t("start")}
-                value={c.start}
-                number
-                min={c.style === "numeric" ? Number.MIN_SAFE_INTEGER : 1}
-                onChange={(v) => patch({ start: Number(v) })}
-              />
+              {c.style === "numeric" ? (
+                <TextField
+                  label={t("start")}
+                  value={c.start}
+                  number
+                  min={Number.MIN_SAFE_INTEGER}
+                  onChange={(v) => patch({ start: Number(v) })}
+                />
+              ) : (
+                <LetterStartField
+                  key={`${rule.id}-${c.style}`}
+                  value={c.start}
+                  style={c.style}
+                  onChange={(start) => patch({ start })}
+                />
+              )}
               <TextField
                 label={t("step")}
                 value={c.step}

@@ -76,13 +76,33 @@ for (const language of ["zh-CN", "en"]) {
       await page.keyboard.press("ArrowRight");
       await expect(radio(names.upper)).toBeChecked();
       await expect(radio(names.upper)).toBeFocused();
-      await expect(field(names.start)).toHaveValue("1");
+      await expect(field(names.start)).toHaveValue("A");
       await expect(field(names.width)).toHaveCount(0);
       await expect(field(names.fill)).toHaveCount(0);
       await expect(config).toContainText(
-        zh ? "27起为AA或aa" : "27 for AA or aa",
+        zh ? "输入字母起始值" : "Enter a starting letter",
       );
-      await field(names.start).fill("26");
+      await field(names.start).fill("");
+      await expect(field(names.start)).toHaveValue("");
+      await expect(field(names.start)).toHaveAttribute("aria-invalid", "true");
+      await field(names.start).pressSequentially("AA");
+      await expect(field(names.start)).toHaveValue("AA");
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as any).__numberConfigs.at(-1)?.start),
+        )
+        .toBe(27);
+      await expect(page.getByTestId("rule-item")).toContainText(
+        `${names.start} AA`,
+      );
+      await field(names.start).fill("A1");
+      await expect(field(names.start)).toHaveAttribute("aria-invalid", "true");
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as any).__numberConfigs.at(-1)?.start),
+        )
+        .toBe(0);
+      await field(names.start).fill("Z");
       await field(names.step).fill("2");
       await config
         .getByRole("switch", { name: names.perDirectory, exact: true })
@@ -100,12 +120,19 @@ for (const language of ["zh-CN", "en"]) {
       await page.setViewportSize({ width: 760, height: 680 });
       await radio(names.lower).click();
       await expect(radio(names.lower)).toBeChecked();
+      await expect(field(names.start)).toHaveValue("z");
       await expect
         .poll(() =>
           page.evaluate(() => (window as any).__numberConfigs.at(-1)?.style),
         )
         .toBe("lower");
       await expect(page.getByTestId("rule-item")).toContainText(names.lower);
+      await field(names.start).fill("AA");
+      await field(names.step).focus();
+      await expect(field(names.start)).toHaveValue("aa");
+      await expect(page.getByTestId("rule-item")).toContainText(
+        `${names.start} aa`,
+      );
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -118,13 +145,20 @@ for (const language of ["zh-CN", "en"]) {
       await radio(names.numeric).click();
       await expect(field(names.width)).toHaveValue("4");
       await expect(field(names.fill)).toHaveValue("_");
-      await expect(field(names.start)).toHaveValue("26");
+      await expect(field(names.start)).toHaveValue("27");
       await expect(field(names.step)).toHaveValue("2");
       await expect
         .poll(() =>
           page.evaluate(() => (window as any).__numberConfigs.at(-1)?.style),
         )
         .toBe("numeric");
+      await field(names.start).fill("1");
+      await radio(names.lower).click();
+      await expect(field(names.start)).toHaveValue("a");
+      // Switching the selected rule restores its letter notation from the numeric config.
+      await page.locator(".rule-library button").first().click();
+      await page.getByTestId("rule-item").first().locator(".rule-name").click();
+      await expect(field(names.start)).toHaveValue("a");
     });
   }
 }

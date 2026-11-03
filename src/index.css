@@ -279,6 +279,16 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--card);
+  touch-action: none;
+}
+.rule-item:not([aria-disabled="true"]),
+.rule-item:not([aria-disabled="true"]) .rule-select,
+.rule-item:not([aria-disabled="true"]) .rule-summary {
+  cursor: grab;
+}
+.rule-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .rule-item.is-active {
   border-color: var(--primary);
@@ -288,6 +298,7 @@
   opacity: 0.55;
 }
 .rule-item.is-dragging {
+  cursor: grabbing;
   box-shadow: 0 8px 22px color-mix(in oklch, var(--foreground) 15%, transparent);
   position: relative;
   z-index: 1;

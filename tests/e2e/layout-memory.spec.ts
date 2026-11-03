@@ -96,7 +96,7 @@ test("rule cards match the two-row action layout", async ({ page }) => {
   ).not.toBeEmpty();
   await expect(item.locator(".rule-item-heading [role=switch]")).toHaveCount(0);
   const footer = item.locator(".rule-item-footer");
-  for (const name of ["拖动排序", "上移", "下移", "复制规则", "删除规则"]) {
+  for (const name of ["上移", "下移", "复制规则", "删除规则"]) {
     await expect(
       footer.getByRole("button", { name, exact: true }),
     ).toBeVisible();
@@ -107,14 +107,7 @@ test("rule cards match the two-row action layout", async ({ page }) => {
     .evaluateAll((items) =>
       items.map((item) => item.getAttribute("aria-label")),
     );
-  expect(actions).toEqual([
-    "拖动排序",
-    "上移",
-    "下移",
-    "复制规则",
-    "删除规则",
-    "启用规则",
-  ]);
+  expect(actions).toEqual(["上移", "下移", "复制规则", "删除规则", "启用规则"]);
   await page.screenshot({ path: ".work/screenshots/rule-card-reference.png" });
   await footer.getByRole("switch", { name: "启用规则" }).click();
   await expect(item).toHaveClass(/is-disabled/);
@@ -122,9 +115,10 @@ test("rule cards match the two-row action layout", async ({ page }) => {
     .locator(".rule-library")
     .getByRole("button", { name: "替换", exact: true })
     .click();
-  const drag = page
-    .getByRole("button", { name: "拖动排序", exact: true })
-    .first();
+  await expect(
+    page.getByRole("button", { name: "拖动排序", exact: true }),
+  ).toHaveCount(0);
+  const drag = page.getByTestId("rule-item").first();
   const start = (await page.getByTestId("rule-item").first().boundingBox())!.y;
   await drag.focus();
   await drag.press("Space");

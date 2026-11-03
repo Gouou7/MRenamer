@@ -14,13 +14,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  GripVertical,
-  ChevronUp,
-  ChevronDown,
-  Copy,
-  Trash2,
-} from "lucide-react";
+import { ChevronUp, ChevronDown, Copy, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -56,13 +50,40 @@ function RuleItem({
         sort.isDragging && "is-dragging",
       )}
       data-testid="rule-item"
+      {...sort.attributes}
+      role="group"
+      aria-pressed={undefined}
+      aria-label={`${t(rule.config.type)} · ${t("drag")}`}
+      aria-roledescription={t("drag")}
+      tabIndex={props.disabled ? -1 : 0}
+      onPointerDown={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            ".rule-actions button, .rule-actions [role=switch]",
+          )
+        )
+          return;
+        sort.listeners?.onPointerDown?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget)
+          sort.listeners?.onKeyDown?.(event);
+      }}
+      onClick={(event) => {
+        if (
+          props.disabled ||
+          (event.target instanceof Element &&
+            event.target.closest(
+              ".rule-actions button, .rule-actions [role=switch]",
+            ))
+        )
+          return;
+        props.onSelect(rule.id);
+      }}
     >
       <div className="rule-item-heading">
-        <button
-          className="rule-select"
-          disabled={props.disabled}
-          onClick={() => props.onSelect(rule.id)}
-        >
+        <button className="rule-select" disabled={props.disabled}>
           <span className="rule-index">
             {String(index + 1).padStart(2, "0")}
           </span>
@@ -74,23 +95,12 @@ function RuleItem({
           className="rule-summary"
           title={summarize(rule, t)}
           disabled={props.disabled}
-          onClick={() => props.onSelect(rule.id)}
         >
           {summarize(rule, t)}
         </button>
       </div>
       <div className="rule-item-footer">
         <div className="rule-actions">
-          <Button
-            variant="ghost"
-            size="icon-compact"
-            aria-label={t("drag")}
-            disabled={props.disabled}
-            {...sort.attributes}
-            {...sort.listeners}
-          >
-            <GripVertical />
-          </Button>
           <Button
             size="icon-compact"
             variant="ghost"
