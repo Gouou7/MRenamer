@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, History, LoaderCircle } from "lucide-react";
 import { appVersion } from "@/lib/version";
-import appLogo from "../../assets/logo.png";
+import appLogo from "../../assets/design/MRenamer Freeform.png";
 import { Button } from "@/components/ui/button";
 import { WindowTitlebar } from "@/components/WindowTitlebar";
 import {
