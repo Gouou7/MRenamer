@@ -92,7 +92,7 @@ pnpm cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
 
 ## 版本生成
 
-Tag严格使用`vMAJOR.MINOR.PATCH`，数字无多余前导零。最近祖先Tag由Git describe在符合格式的可达Tag中选择，短哈希至少7位。工作区是否有未提交改动不额外改变版本格式。
+Tag严格使用`vMAJOR.MINOR.PATCH`，数字无多余前导零。精确匹配时使用Tag原名，否则在Git describe选出的最近有效祖先Tag后追加`+g<短哈希>`。无有效祖先Tag时使用`0.0.0+g<短哈希>`。短哈希默认8位，Git在消歧时可使用更多位。工作区是否有未提交改动不额外改变版本格式。
 
 通过`pnpm tauri dev`或`pnpm tauri build`调用构建包装器。包装器解析一次Git版本，将同一快照传给Vite，并注入去除`v`前缀的Tauri SemVer配置。界面读取`__APP_VERSION__`，不要再读取静态包版本。`MRENAMER_BUILD_VERSION`是该进程链内部的版本快照，不作为手动发布版本入口。
 

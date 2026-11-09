@@ -70,7 +70,7 @@ function fixture(t, commit = true) {
     git("commit", "--quiet", "-m", `Commit ${count}`);
   };
   if (commit) next();
-  return { dir, git, next, short: () => git("rev-parse", "--short=7", "HEAD") };
+  return { dir, git, next, short: () => git("rev-parse", "--short=8", "HEAD") };
 }
 
 test("uses an exact lightweight release tag including its v prefix", (t) => {
@@ -88,7 +88,7 @@ test("supports annotated tags", (t) => {
   f.git("tag", "-a", "v2.3.4", "-m", "Release");
   assert.equal(resolveVersion(f.dir).displayVersion, "v2.3.4");
   f.next();
-  assert.equal(resolveVersion(f.dir).displayVersion, `v2.3.4-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `v2.3.4+g${f.short()}`);
 });
 
 test("appends the current commit hash after the nearest release tag", (t) => {
@@ -96,13 +96,13 @@ test("appends the current commit hash after the nearest release tag", (t) => {
   f.git("tag", "v1.2.3");
   f.next();
   const version = resolveVersion(f.dir);
-  assert.equal(version.displayVersion, `v1.2.3-g${f.short()}`);
-  assert.equal(version.packageVersion, `1.2.3-g${f.short()}`);
+  assert.equal(version.displayVersion, `v1.2.3+g${f.short()}`);
+  assert.equal(version.packageVersion, `1.2.3+g${f.short()}`);
 });
 
 test("uses 0.0.0 and the hash when no ancestor has a release tag", (t) => {
   const f = fixture(t);
-  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0+g${f.short()}`);
 });
 
 test("rejects partial, prefixed, prerelease, metadata and noncanonical tags", (t) => {
@@ -120,7 +120,7 @@ test("rejects partial, prefixed, prerelease, metadata and noncanonical tags", (t
     "v1.2.3suffix",
   ])
     f.git("tag", tag);
-  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0+g${f.short()}`);
 });
 
 test("ignores a closer invalid tag and finds the valid ancestor", (t) => {
@@ -129,7 +129,7 @@ test("ignores a closer invalid tag and finds the valid ancestor", (t) => {
   f.next();
   f.git("tag", "v9.0.0-beta");
   f.next();
-  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0+g${f.short()}`);
 });
 
 test("nearest ancestor is based on history rather than the largest version", (t) => {
@@ -138,7 +138,7 @@ test("nearest ancestor is based on history rather than the largest version", (t)
   f.next();
   f.git("tag", "v1.0.0");
   f.next();
-  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0+g${f.short()}`);
 });
 
 test("ignores a tagged commit that is not an ancestor", (t) => {
@@ -149,7 +149,7 @@ test("ignores a tagged commit that is not an ancestor", (t) => {
   f.git("tag", "v9.0.0");
   f.git("checkout", "--quiet", "main");
   f.next();
-  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0-g${f.short()}`);
+  assert.equal(resolveVersion(f.dir).displayVersion, `v1.0.0+g${f.short()}`);
 });
 
 test("keeps the exact tag even when the working tree has changes", (t) => {
@@ -159,11 +159,11 @@ test("keeps the exact tag even when the working tree has changes", (t) => {
   assert.equal(resolveVersion(f.dir).displayVersion, "v0.0.0");
 });
 
-test("uses at least seven hash digits independent of core.abbrev", (t) => {
+test("uses at least eight hash digits independent of core.abbrev", (t) => {
   const f = fixture(t);
   f.git("config", "core.abbrev", "12");
-  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0-g${f.short()}`);
-  assert.match(f.short(), /^[a-f0-9]{7}$/);
+  assert.equal(resolveVersion(f.dir).displayVersion, `0.0.0+g${f.short()}`);
+  assert.match(f.short(), /^[a-f0-9]{8}$/);
 });
 
 test("fails clearly for a repository without a commit", (t) => {
@@ -232,6 +232,23 @@ test("rejects an inconsistent build snapshot", (t) => {
       /快照无效/,
     );
   }
+  for (const packageVersion of [
+    `0.0.0-g${f.short()}`,
+    `0.0.0+g${f.short().slice(0, 7)}`,
+    `0.0.0+g${f.short().replace(/./, (digit) => (digit === "0" ? "1" : "0"))}`,
+  ]) {
+    assert.throws(
+      () =>
+        getBuildVersion(f.dir, {
+          MRENAMER_BUILD_VERSION: JSON.stringify({
+            ...version,
+            displayVersion: packageVersion,
+            packageVersion,
+          }),
+        }),
+      /快照无效/,
+    );
+  }
 });
 
 test("Tauri wrapper rejects an unborn HEAD and forwards one version snapshot", (t) => {
@@ -263,6 +280,7 @@ test("Tauri wrapper rejects an unborn HEAD and forwards one version snapshot", (
   assert.match(failed.stderr, /先创建提交/);
   f.next();
   f.git("tag", "v3.2.1");
+  f.next();
   const output = run(f.dir, process.execPath, [
     entry,
     "tauri",
@@ -279,7 +297,7 @@ test("Tauri wrapper rejects an unborn HEAD and forwards one version snapshot", (
     "--config",
     "custom.json",
     "--config",
-    '{"version":"3.2.1"}',
+    JSON.stringify({ version: `3.2.1+g${f.short()}` }),
     "--",
     "--locked",
   ]);

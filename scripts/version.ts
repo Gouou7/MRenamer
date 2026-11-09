@@ -32,7 +32,7 @@ function git(cwd: string, args: string[]): string {
 export function resolveVersion(cwd: string = projectRoot): BuildVersion {
   // Pin every lookup to this commit, even if HEAD changes during the build.
   const commit = git(cwd, ["rev-parse", "--verify", "HEAD"]);
-  const short = git(cwd, ["rev-parse", "--short=7", commit]);
+  const short = git(cwd, ["rev-parse", "--short=8", commit]);
   const tags = git(cwd, ["tag", "--merged", commit, "--list"])
     .split(/\r?\n/)
     .filter((tag) => releaseTag.test(tag));
@@ -51,7 +51,7 @@ export function resolveVersion(cwd: string = projectRoot): BuildVersion {
   if (!exact && git(cwd, ["rev-parse", "--is-shallow-repository"]) === "true") {
     throw new Error("无法确定祖先Tag 请先执行 git fetch --unshallow --tags");
   }
-  const displayVersion = exact ? tag! : `${tag ?? "0.0.0"}-g${short}`;
+  const displayVersion = exact ? tag! : `${tag ?? "0.0.0"}+g${short}`;
   return {
     displayVersion,
     packageVersion: displayVersion.replace(/^v/, ""),
@@ -78,17 +78,15 @@ export function getBuildVersion(
   } catch {
     throw new Error("构建版本快照无效");
   }
-  const validDisplay =
-    releaseTag.test(version.displayVersion) ||
-    /^(?:v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)|0\.0\.0)-g[0-9a-f]{7,64}$/.test(
+  const developmentHash =
+    /^(?:v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)|0\.0\.0)\+g([0-9a-f]{8,64})$/.exec(
       version.displayVersion,
-    );
+    )?.[1];
   if (
-    !validDisplay ||
+    (!developmentHash && !releaseTag.test(version.displayVersion)) ||
     !/^[0-9a-f]{40,64}$/.test(version.commit) ||
     version.packageVersion !== version.displayVersion.replace(/^v/, "") ||
-    (version.displayVersion.includes("-g") &&
-      !version.commit.startsWith(version.displayVersion.split("-g")[1]))
+    (developmentHash && !version.commit.startsWith(developmentHash))
   ) {
     throw new Error("构建版本快照无效");
   }
