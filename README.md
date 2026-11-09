@@ -46,13 +46,29 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-构建桌面程序：
+使用 `pnpm dev` 可预览界面，文件操作需要桌面版。只编译桌面程序可运行 `pnpm tauri build --no-bundle`。
+
+### 打包安装程序
+
+在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于 `src-tauri/target/release/bundle/` 下。
+
+#### Windows
+
+运行 `pnpm tauri build --bundles nsis`，安装程序 `*-setup.exe` 位于 `nsis/`。
+
+#### macOS
+
+运行 `pnpm tauri build --bundles dmg`，安装包 `.dmg` 位于 `dmg/`。
+
+#### Fedora
 
 ```bash
-pnpm tauri build --no-bundle
+sudo dnf install gcc pkgconf-pkg-config webkit2gtk4.1-devel
+pnpm tauri build --bundles rpm \
+  --config '{"bundle":{"linux":{"rpm":{"depends":["webkit2gtk4.1","gtk3"]}}}}'
 ```
 
-Windows程序输出到`src-tauri/target/release/mrenamer.exe`。构建需要在对应系统上进行。使用`pnpm dev`可预览界面，文件操作需要桌面版。
+安装包 `.rpm` 位于 `rpm/`。在该目录运行 `sudo dnf install ./实际文件名.rpm` 即可安装或升级，DNF 会补齐缺少的运行依赖。
 
 ## 许可证
 
