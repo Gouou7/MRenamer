@@ -3,6 +3,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "MRenamer",
         "decorations": true,
         "titleBarStyle": "Overlay",

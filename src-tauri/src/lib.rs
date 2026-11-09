@@ -8,31 +8,72 @@ pub mod template;
 
 #[cfg(feature = "desktop")]
 mod desktop {
-    use crate::{engine::Engine, model::*};
-    use std::sync::{Arc, Mutex};
+    use crate::{
+        configuration::{self, WINDOW_STATE_FILE},
+        engine::Engine,
+        model::*,
+        storage::{history_path, APP_SUBDIRECTORY},
+    };
+    use std::{
+        path::{Path, PathBuf},
+        sync::{Arc, Mutex},
+    };
     use tauri::{Emitter, Manager};
+    use tauri_plugin_window_state::StateFlags;
+
     struct State(Arc<Mutex<Engine>>);
     struct ConfigurationState {
-        store: Mutex<Option<crate::configuration::Configuration>>,
+        directory: PathBuf,
+        store: Mutex<Option<configuration::Configuration>>,
         window_issue: Option<AppError>,
     }
+
+    fn configure_window_state(
+        app: &tauri::AppHandle,
+        directory: &Path,
+    ) -> Result<Option<AppError>> {
+        let filename = directory.join(WINDOW_STATE_FILE);
+        crate::platform::check_ancestors(&filename)
+            .map_err(|e| AppError::new("configurationRead", e.detail))?;
+        let filename = filename
+            .to_str()
+            .ok_or_else(|| AppError::new("configurationRead", filename.display()))?;
+        let issue = match configuration::migrate_window_state(directory) {
+            Ok(()) => None,
+            Err(e) if e.code == "configurationRecovered" => Some(e),
+            Err(e) => return Err(e),
+        };
+        std::fs::create_dir_all(directory).map_err(|e| AppError::new("configurationSave", e))?;
+        // The plugin joins its filename to Tauri's app config directory. An absolute
+        // path keeps window state with our settings without changing the bundle identifier.
+        app.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(filename)
+                .with_state_flags(
+                    StateFlags::SIZE
+                        | StateFlags::POSITION
+                        | StateFlags::MAXIMIZED
+                        | StateFlags::VISIBLE,
+                )
+                .build(),
+        )
+        .map_err(|e| AppError::new("configurationRead", e))?;
+        Ok(issue)
+    }
+
     #[tauri::command]
     fn load_configuration(
-        app: tauri::AppHandle,
         state: tauri::State<'_, ConfigurationState>,
-        legacy: crate::configuration::Values,
-    ) -> Result<crate::configuration::Snapshot> {
+        legacy: configuration::Values,
+    ) -> Result<configuration::Snapshot> {
         let mut store = state
             .store
             .lock()
             .map_err(|e| AppError::new("configurationRead", e))?;
         if store.is_none() {
-            let directory = app
-                .path()
-                .app_config_dir()
-                .map_err(|e| AppError::new("configurationRead", e))?;
-            *store = Some(crate::configuration::Configuration::open(
-                &directory, &legacy,
+            *store = Some(configuration::Configuration::open(
+                &state.directory,
+                &legacy,
             )?);
         }
         let mut snapshot = store.as_ref().unwrap().snapshot();
@@ -216,42 +257,39 @@ mod desktop {
             }))
             .plugin(tauri_plugin_dialog::init())
             .plugin(tauri_plugin_clipboard_manager::init())
-            .plugin(
-                tauri::plugin::Builder::<tauri::Wry>::new("configuration")
-                    .setup(|app, _| {
-                        let issue = app
-                            .path()
-                            .app_config_dir()
-                            .map_err(|e| AppError::new("configurationRead", e))
-                            .and_then(|directory| {
-                                crate::configuration::migrate_window_state(&directory)
-                            })
-                            .err();
-                        app.manage(ConfigurationState {
-                            store: Mutex::new(None),
-                            window_issue: issue,
-                        });
-                        Ok(())
-                    })
-                    .build(),
-            )
-            .plugin(
-                tauri_plugin_window_state::Builder::default()
-                    .with_filename(crate::configuration::WINDOW_STATE_FILE)
-                    .with_state_flags(
-                        tauri_plugin_window_state::StateFlags::SIZE
-                            | tauri_plugin_window_state::StateFlags::POSITION
-                            | tauri_plugin_window_state::StateFlags::MAXIMIZED
-                            | tauri_plugin_window_state::StateFlags::VISIBLE,
-                    )
-                    .build(),
-            )
             .setup(|app| {
-                let data = app.path().app_data_dir()?;
-                std::fs::create_dir_all(&data)?;
-                let engine = Engine::open(&crate::storage::history_path(&data))
-                    .map_err(|e| std::io::Error::other(e.detail))?;
+                let directory = app.path().config_dir()?.join(APP_SUBDIRECTORY);
+                let window_issue =
+                    configure_window_state(app.handle(), &directory).unwrap_or_else(Some);
+                app.manage(ConfigurationState {
+                    directory,
+                    store: Mutex::new(None),
+                    window_issue,
+                });
+
+                let database = history_path(&app.path().data_dir()?);
+                std::fs::create_dir_all(database.parent().expect("history directory"))?;
+                let engine =
+                    Engine::open(&database).map_err(|e| std::io::Error::other(e.detail))?;
                 app.manage(State(Arc::new(Mutex::new(engine))));
+
+                // Create the configured window after registering its state plugin.
+                let window = app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|w| w.label == "main")
+                    .ok_or_else(|| std::io::Error::other("Missing main window configuration"))?;
+                let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?;
+                #[cfg(any(target_os = "linux", windows))]
+                let builder = builder.data_directory(
+                    app.path()
+                        .local_data_dir()?
+                        .join(APP_SUBDIRECTORY)
+                        .join("webview"),
+                );
+                builder.build()?;
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![

@@ -27,7 +27,15 @@
 
 从编辑菜单打开设置弹窗，可调整外观、语言和添加偏好，修改立即生效。外观和语言默认跟随系统。可分别恢复默认设置和重置界面布局，重置布局保留当前文件与规则。可用变量通过默认收起的手风琴列表展示。
 
-桌面版在应用配置目录保存 `settings.json`、`ui-state.json` 和 `window-state.json`，分别记录设置、面板布局和窗口状态；升级时自动迁移旧设置。配置损坏时保留备份并提示，操作记录仍保存在应用数据目录的 `history.sqlite3`。macOS 的配置与数据目录均为 `~/Library/Application Support/dev.govo.mrenamer/`，Windows 为 `%APPDATA%\dev.govo.mrenamer\`。浏览器预览使用浏览器本地存储。
+桌面版在配置目录保存设置、面板布局和窗口状态，对应 `settings.json`、`ui-state.json` 和 `window-state.json`。操作记录保存在数据目录的 `history.sqlite3`。
+
+| 平台    | 默认配置目录                                       | 默认数据目录                        |
+| ------- | -------------------------------------------------- | ----------------------------------- |
+| Windows | `%APPDATA%\dev.govo\mrenamer\`                     | 同配置目录                          |
+| macOS   | `~/Library/Application Support/dev.govo/mrenamer/` | 同配置目录                          |
+| Linux   | `~/.config/dev.govo/mrenamer/`                     | `~/.local/share/dev.govo/mrenamer/` |
+
+Linux 会优先使用 `XDG_CONFIG_HOME` 和 `XDG_DATA_HOME` 指定的基目录。升级后应用直接使用新目录，旧目录文件保留原位。配置损坏时会保留备份并提示。浏览器预览使用浏览器本地存储。
 
 主窗口将菜单和快捷工具合并在同一行，拖动顶部空白处可移动窗口。macOS 使用系统圆角和原生窗口按钮，其他桌面平台在右上角提供窗口控制按钮。操作记录从底部抽屉展开，可查看详情、撤销操作及清除单条或全部已结束记录。清除记录不改变文件名，但会移除对应撤销信息；执行中或待恢复的记录不能清除。
 

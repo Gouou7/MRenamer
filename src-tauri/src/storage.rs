@@ -2,18 +2,10 @@ use crate::model::*;
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 
-/// Keep the existing journal when upgrading from the original application identifier.
-pub fn history_path(data_dir: &Path) -> PathBuf {
-    let current = data_dir.join("history.sqlite3");
-    let legacy = data_dir
-        .parent()
-        .map(|parent| parent.join("app.renamer.desktop/history.sqlite3"));
-    if !current.exists() {
-        if let Some(legacy) = legacy.filter(|path| path.is_file()) {
-            return legacy;
-        }
-    }
-    current
+pub(crate) const APP_SUBDIRECTORY: &str = "dev.govo/mrenamer";
+
+pub fn history_path(data_root: &Path) -> PathBuf {
+    data_root.join(APP_SUBDIRECTORY).join("history.sqlite3")
 }
 
 pub struct Journal {
