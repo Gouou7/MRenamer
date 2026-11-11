@@ -38,10 +38,9 @@ for (const language of ["zh-CN", "en"]) {
         exact: true,
       });
       await expect(drawer).toHaveAttribute("data-swipe-direction", "down");
-      await expect(drawer.locator('[data-slot="drawer-title"]')).toHaveCSS(
-        "font-size",
-        "13px",
-      );
+      const title = drawer.locator('[data-slot="drawer-title"]');
+      await expect(title).toHaveCSS("font-size", "13px");
+      await expect(title).toHaveCSS("user-select", "none");
       await expect(drawer.locator(".history-item")).toHaveCount(60);
       await expect(
         drawer.getByRole("button", {

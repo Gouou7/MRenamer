@@ -28,6 +28,7 @@
 }
 :root {
   font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  overscroll-behavior: none;
   --radius: 0.5rem;
   --background: oklch(0.976 0 0);
   --foreground: oklch(0.24 0 0);

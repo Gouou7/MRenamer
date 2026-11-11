@@ -188,6 +188,16 @@ test("templates are sent to Rust only for supported fields and errors include va
   await page.getByRole("button", { name: "替换", exact: true }).click();
   const find = page.getByLabel("查找内容", { exact: true });
   const replacement = page.getByLabel("替换内容", { exact: true });
+  const allowsDefaultContextMenu = (element: Element) =>
+    element.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  expect(
+    await page
+      .getByRole("heading", { name: "重命名操作", exact: true })
+      .evaluate(allowsDefaultContextMenu),
+  ).toBe(false);
+  expect(await find.evaluate(allowsDefaultContextMenu)).toBe(true);
   await find.fill("<Date>");
   await find.click({ button: "right" });
   await expect(page.getByRole("menu")).toHaveCount(0);

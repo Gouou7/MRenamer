@@ -15,7 +15,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:tauri-plugin-clipboard-manager", "dep:tauri-build", "dep:windows", "dep:objc2-app-kit", "dep:tauri-plugin-snap-layout"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:tauri-plugin-clipboard-manager", "dep:tauri-build", "dep:windows", "dep:webview2-com", "dep:objc2-app-kit", "dep:tauri-plugin-snap-layout"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
@@ -39,6 +39,7 @@ tauri-plugin-window-state = { version = "2", optional = true }
 tauri-plugin-snap-layout = { version = "1", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = { version = "0.39", optional = true }
 windows = { version = "0.62", features = ["UI_ViewManagement"], optional = true }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 

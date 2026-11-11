@@ -242,6 +242,37 @@ mod desktop {
         })
         .await
     }
+    #[cfg(all(windows, not(debug_assertions)))]
+    fn disable_browser_accelerators(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+        use webview2_com::{
+            AcceleratorKeyPressedEventHandler,
+            Microsoft::Web::WebView2::Win32::ICoreWebView2AcceleratorKeyPressedEventArgs2,
+        };
+        use windows::core::Interface;
+
+        window.with_webview(|webview| {
+            // The event override applies immediately, without another navigation.
+            let handler = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args.and_then(|args| {
+                    args.cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>()
+                        .ok()
+                }) {
+                    unsafe { args.SetIsBrowserAcceleratorKeyEnabled(false)? };
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            let result = unsafe {
+                webview
+                    .controller()
+                    .add_AcceleratorKeyPressed(&handler, &mut token)
+            };
+            if let Err(error) = result {
+                eprintln!("Could not disable WebView2 browser shortcuts: {error}");
+            }
+        })
+    }
+
     pub fn run() {
         tauri::Builder::default()
             .plugin(
@@ -289,7 +320,9 @@ mod desktop {
                         .join(APP_SUBDIRECTORY)
                         .join("webview"),
                 );
-                builder.build()?;
+                let _window = builder.build()?;
+                #[cfg(all(windows, not(debug_assertions)))]
+                disable_browser_accelerators(&_window)?;
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
