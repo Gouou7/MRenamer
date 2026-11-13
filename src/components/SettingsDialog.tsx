@@ -32,7 +32,6 @@ import { VariablesReference } from "@/components/VariablesReference";
 import type { Preferences } from "@/lib/preferences";
 import type { AppError } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useState } from "react";
 
 type Props = {
   open: boolean;
@@ -40,8 +39,6 @@ type Props = {
   preferences: Preferences;
   onChange: (patch: Partial<Preferences>) => void;
   error: AppError | null;
-  onResetSettings: () => Promise<void>;
-  onResetLayout: () => Promise<void>;
 };
 
 export function SettingsDialog({
@@ -50,19 +47,8 @@ export function SettingsDialog({
   preferences,
   onChange,
   error,
-  onResetSettings,
-  onResetLayout,
 }: Props) {
   const { t } = useTranslation();
-  const [resetting, setResetting] = useState(false);
-  const reset = async (action: () => Promise<void>) => {
-    setResetting(true);
-    try {
-      await action();
-    } finally {
-      setResetting(false);
-    }
-  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -213,24 +199,6 @@ export function SettingsDialog({
               </FieldGroup>
             </FieldSet>
           </FieldGroup>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={resetting}
-              onClick={() => void reset(onResetSettings)}
-            >
-              {t("resetSettings")}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={resetting}
-              onClick={() => void reset(onResetLayout)}
-            >
-              {t("resetLayout")}
-            </Button>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

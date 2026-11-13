@@ -74,14 +74,14 @@ function enqueue<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
-function save(
-  group: Group,
-  changes: Record<string, string | null>,
-  reset = false,
-) {
+function save(group: Group, changes: Record<string, string | null>) {
   return enqueue(async () => {
     if (!initialized) throw new Error("Configuration is not loaded");
-    return invoke<Values>("save_configuration", { group, changes, reset });
+    return invoke<Values>("save_configuration", {
+      group,
+      changes,
+      reset: false,
+    });
   });
 }
 
@@ -159,24 +159,4 @@ export async function flushConfiguration() {
     await flushLayout();
   } while (Object.keys(pendingLayout).length);
   await serial;
-}
-
-export async function resetPreferences() {
-  if (isTauri()) snapshot.settings = await save("settings", {}, true);
-  else
-    for (const [key, value] of Object.entries(preferenceDefaults))
-      localStorage.setItem(key, value);
-  window.dispatchEvent(new Event("mrenamer-settings-changed"));
-}
-
-export async function resetLayout() {
-  if (isTauri()) {
-    await flushLayout();
-    snapshot.uiState = await save("uiState", {}, true);
-  } else {
-    const keys = Array.from({ length: localStorage.length }, (_, i) =>
-      localStorage.key(i)!,
-    );
-    for (const key of keys) if (layoutKey(key)) localStorage.removeItem(key);
-  }
 }

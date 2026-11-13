@@ -4,7 +4,7 @@ import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 
 const key = "mrenamer.sidebar-widths";
 
-export function useSidebarLayout(fallback: Layout | undefined, revision = 0) {
+export function useSidebarLayout(fallback: Layout | undefined) {
   const initialLayout = useMemo<Layout | undefined>(() => {
     try {
       const saved = JSON.parse(layoutStorage.getItem(key) || "null");
@@ -32,7 +32,7 @@ export function useSidebarLayout(fallback: Layout | undefined, revision = 0) {
     } catch {
       // Invalid preference data must not prevent opening the workspace.
     }
-  }, [revision]);
+  }, []);
   const onLayoutChanged = useCallback(
     (layout: Layout, meta: LayoutChangedMeta) => {
       if (!meta.isUserInteraction) return;

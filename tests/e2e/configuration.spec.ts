@@ -154,7 +154,7 @@ test("failed loading cannot silently save defaults over existing native configur
   ).toBeNull();
 });
 
-test("native layout persists across widths and reopening and reset preserves workspace", async ({
+test("native layout persists across widths, reopening and rule edits", async ({
   page,
   context,
 }) => {
@@ -193,31 +193,7 @@ test("native layout persists across widths and reopening and reset preserves wor
         .evaluate((element) => element.getBoundingClientRect().width),
     )
     .toBeCloseTo(width, 0);
-  await addFiles(reopened);
   await reopened.getByRole("button", { name: "自动编号", exact: true }).click();
-  const settings = await openSettings(reopened);
-  await settings
-    .getByRole("button", { name: "重置界面布局", exact: true })
-    .click();
-  await expect
-    .poll(() =>
-      reopened.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("__mockNativeConfiguration")!)
-            .uiState,
-      ),
-    )
-    .toEqual({});
-  await settings.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(reopened.getByTestId("rule-item")).toHaveCount(1);
-  await expect(reopened.locator("tbody tr")).toHaveCount(2);
-  await expect
-    .poll(() =>
-      reopened
-        .locator("#library")
-        .evaluate((element) => element.getBoundingClientRect().width),
-    )
-    .toBeCloseTo(200, 0);
   await reopened.getByRole("button", { name: "删除规则", exact: true }).click();
   await reopened.reload();
   await expect
@@ -226,5 +202,5 @@ test("native layout persists across widths and reopening and reset preserves wor
         .locator("#library")
         .evaluate((element) => element.getBoundingClientRect().width),
     )
-    .toBeCloseTo(200, 0);
+    .toBeCloseTo(width, 0);
 });

@@ -70,9 +70,6 @@ import "@/lib/i18n";
 import {
   layoutStorage,
   subscribeConfigurationErrors,
-  resetPreferences,
-  resetLayout,
-  configurationError,
 } from "@/lib/configuration";
 
 const icons = {
@@ -107,7 +104,6 @@ export default function App() {
   const [overlay, setOverlay] = useState<"history" | "settings" | null>(null);
   const revision = useRef(0);
   const locked = useRef(false);
-  const [layoutRevision, setLayoutRevision] = useState(0);
   const loadRef = useRef<(paths: string[]) => Promise<void>>(async () => {});
   const verticalLayout = useDefaultLayout({
     id: "renamer.vertical",
@@ -121,10 +117,7 @@ export default function App() {
     storage: layoutStorage,
     onlySaveAfterUserInteractions: true,
   });
-  const sidebarLayout = useSidebarLayout(
-    horizontalLayout.defaultLayout,
-    layoutRevision,
-  );
+  const sidebarLayout = useSidebarLayout(horizontalLayout.defaultLayout);
   const ordered = useMemo(
     () => orderEntries(entries, sorting),
     [entries, sorting],
@@ -468,7 +461,6 @@ export default function App() {
         <main className="workspace">
           <section className="workbench">
             <ResizablePanelGroup
-              key={layoutRevision}
               orientation="vertical"
               defaultLayout={verticalLayout.defaultLayout}
               onLayoutChanged={verticalLayout.onLayoutChanged}
@@ -660,23 +652,6 @@ export default function App() {
               ? error
               : null
           }
-          onResetSettings={async () => {
-            try {
-              await resetPreferences();
-              setError(null);
-            } catch (error) {
-              report(configurationError("settingsSave", error));
-            }
-          }}
-          onResetLayout={async () => {
-            try {
-              await resetLayout();
-              setLayoutRevision((value) => value + 1);
-              setError(null);
-            } catch (error) {
-              report(configurationError("layoutSave", error));
-            }
-          }}
           onChange={(patch) => {
             setError((previous) =>
               previous?.code === "settingsSave" ? null : previous,

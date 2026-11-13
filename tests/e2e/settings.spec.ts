@@ -21,6 +21,9 @@ test("settings stays in the main window and preserves the workspace", async ({
     0,
   );
   await expect(dialog.getByRole("tab")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: /^(恢复默认设置|重置界面布局)$/ }),
+  ).toHaveCount(0);
   for (const name of ["通用", "添加偏好", "变量"])
     await expect(
       dialog.getByRole("group", { name, exact: true }),
