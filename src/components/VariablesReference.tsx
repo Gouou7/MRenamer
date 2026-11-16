@@ -9,7 +9,6 @@ export function VariablesReference() {
       className="variables-reference"
       aria-label={t("availableVariables")}
     >
-      <p className="help-text">{t("variablesHelp")}</p>
       {variableCategories.map((category) => (
         <section key={category} aria-labelledby={`variables-${category}`}>
           <h3 id={`variables-${category}`}>

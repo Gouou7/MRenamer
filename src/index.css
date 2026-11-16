@@ -664,11 +664,6 @@
 .status-fraction {
   font-variant-numeric: tabular-nums;
 }
-.notification-details {
-  max-height: 50vh;
-  overflow: auto;
-  font-size: 12px;
-}
 .history-drawer {
   height: min(62dvh, 560px);
   max-height: calc(100dvh - 48px);
@@ -694,7 +689,7 @@
   overscroll-behavior: contain;
   padding: 0 16px 20px;
 }
-.settings-dialog {
+.app-dialog {
   display: flex;
   flex-direction: column;
   width: min(640px, calc(100vw - 32px));
@@ -705,25 +700,34 @@
   font-size: 12px;
   background: var(--background);
 }
-.settings-dialog-header {
+.app-dialog-header {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 16px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
 }
-.settings-dialog [data-slot="dialog-title"] {
+.app-dialog [data-slot="dialog-title"] {
   font-size: 13px;
   font-weight: 600;
 }
-.settings-content {
+.app-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
 }
+.app-dialog-body [data-slot="dialog-description"] {
+  font-size: 12px;
+}
 .settings-content [data-slot="field-legend"],
-.settings-content h2,
-.settings-content h3 {
+.variables-reference h3 {
   font-size: 13px;
   font-weight: 600;
 }
@@ -731,9 +735,7 @@
 .settings-content [data-slot="field-set"] {
   gap: 10px;
 }
-.settings-content > [data-slot="field-group"] {
-  max-width: 640px;
-  margin-inline: auto;
+.settings-content {
   gap: 24px;
 }
 .settings-section > [data-slot="field-legend"] {
@@ -747,15 +749,12 @@
   background: var(--card);
 }
 .settings-content [data-slot="field-label"],
-.settings-content [data-slot="native-select"],
-.settings-content .variables-reference {
+.settings-content [data-slot="native-select"] {
   font-size: 12px;
 }
-.settings-content [data-slot="field-description"] {
-  font-size: 11px;
-}
 .settings-content [data-slot="native-select-wrapper"] {
-  width: 100%;
+  width: min(144px, 50%);
+  flex: none;
 }
 .settings-content [data-slot="native-select"] {
   height: 28px;
@@ -764,15 +763,6 @@
   margin-bottom: 12px;
   font-size: 12px;
   font-weight: 500;
-}
-.settings-variables-trigger {
-  justify-content: flex-start;
-  padding-inline: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-.settings-content .variable-definitions dd {
-  font-size: 11px;
 }
 .history-list {
   display: flex;

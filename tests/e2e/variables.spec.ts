@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { mockDesktop, addFiles, openSettings } from "./helpers/desktop";
+import { mockDesktop, addFiles } from "./helpers/desktop";
 import variables from "../../src/lib/variables.json" with { type: "json" };
 
 async function selection(field: Locator, start: number, end = start) {
@@ -92,21 +92,29 @@ for (const language of ["zh-CN", "en"]) {
       expect(
         await page.evaluate(() => (window as any).__clipboardCalls),
       ).toEqual([]);
-      const settings = await openSettings(page, zh);
-      await settings.setViewportSize({ width: 760, height: 680 });
-      await settings
-        .getByRole("button", {
-          name: zh ? "可用变量" : "Available variables",
-          exact: true,
-        })
-        .click();
-      const reference = settings.locator(".variables-reference");
+      const edit = page.getByRole("menuitem", {
+        name: zh ? "编辑" : "Edit",
+        exact: true,
+      });
+      const name = zh ? "可用变量" : "Available variables";
+      await edit.click();
+      await page.getByRole("menuitem", { name, exact: true }).press("Enter");
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      const reference = dialog.locator(".variables-reference");
       await expect(reference).toBeVisible();
       await expect(reference.locator("dt")).toHaveCount(23);
-      await expect(page.locator('[data-slot="accordion-content"]')).toHaveCSS(
-        "--accordion-panel-height",
-        "auto",
+      await expect(reference.locator("dt").first()).toContainText(
+        zh ? "当前日期" : "Current date",
       );
+      await expect(reference.locator("dd").first()).toContainText(
+        zh ? "格式为年-月-日" : "YYYY-MM-DD format",
+      );
+      const body = dialog.locator(".app-dialog-body");
+      expect(
+        await body.evaluate(
+          (element) => element.scrollHeight > element.clientHeight,
+        ),
+      ).toBeTruthy();
       for (const variable of variables) {
         await expect(
           reference
@@ -115,19 +123,26 @@ for (const language of ["zh-CN", "en"]) {
         ).toHaveCount(1);
       }
       await reference.locator("code").last().scrollIntoViewIfNeeded();
+      await expect(reference.locator("code").last()).toBeInViewport();
+      await expect(
+        dialog.getByRole("heading", { name, exact: true }),
+      ).toBeInViewport();
       await expect(reference.locator("code").last()).toHaveCSS(
         "user-select",
         "text",
       );
-      await settings.screenshot({
+      await page.screenshot({
         path: `.work/screenshots/variables-reference-${language}-${theme}.png`,
         fullPage: true,
       });
       expect(
-        await settings.evaluate(
+        await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBeTruthy();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(edit).toBeFocused();
     });
   }
 }

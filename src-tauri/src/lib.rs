@@ -335,6 +335,9 @@ mod desktop {
                         .join(APP_SUBDIRECTORY)
                         .join("webview"),
                 );
+                #[cfg(windows)]
+                let builder =
+                    builder.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
                 let window = builder.build()?;
                 if restore_window_state {
                     if let Err(error) = window.restore_state(WINDOW_STATE_FLAGS) {

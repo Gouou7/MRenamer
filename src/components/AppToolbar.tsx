@@ -4,6 +4,7 @@ import { Check, History, LoaderCircle } from "lucide-react";
 import { appVersion } from "@/lib/version";
 import appLogo from "../../assets/design/MRenamer Freeform.png";
 import { Button } from "@/components/ui/button";
+import { AppDialog } from "@/components/AppDialog";
 import { WindowTitlebar } from "@/components/WindowTitlebar";
 import {
   Menubar,
@@ -14,14 +15,6 @@ import {
   MenubarItem,
   MenubarSeparator,
 } from "@/components/ui/menubar";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogClose,
-} from "@/components/ui/dialog";
 
 type Props = {
   busy: boolean;
@@ -37,6 +30,7 @@ type Props = {
   onUndo: () => void;
   onRemove: () => void;
   onClear: () => void;
+  onVariables: () => void;
   onSettings: () => void;
   onHistory: () => void;
   onExit: () => void;
@@ -147,6 +141,12 @@ export function AppToolbar(props: Props) {
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
+                  <MenubarItem onClick={props.onVariables}>
+                    {t("availableVariables")}
+                  </MenubarItem>
+                </MenubarGroup>
+                <MenubarSeparator />
+                <MenubarGroup>
                   <MenubarItem onClick={props.onSettings}>
                     {t("settings")}
                   </MenubarItem>
@@ -154,7 +154,7 @@ export function AppToolbar(props: Props) {
               </MenubarContent>
             </MenubarMenu>
             <MenubarMenu>
-              <MenubarTrigger>{t("aboutMenu")}</MenubarTrigger>
+              <MenubarTrigger data-about-entry>{t("aboutMenu")}</MenubarTrigger>
               <MenubarContent>
                 <MenubarGroup>
                   <MenubarItem onClick={() => setAboutOpen(true)}>
@@ -166,24 +166,23 @@ export function AppToolbar(props: Props) {
           </Menubar>
         </div>
       </WindowTitlebar>
-      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
-        <DialogContent showCloseButton={false}>
-          <img
-            src={appLogo}
-            alt=""
-            draggable={false}
-            className="h-auto w-48 max-w-full"
-          />
-          <DialogHeader>
-            <DialogTitle>{t("aboutApp")}</DialogTitle>
-            <DialogDescription>{t("aboutDescription")}</DialogDescription>
-          </DialogHeader>
-          <p>{t("version", { version: appVersion })}</p>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("close")}
-          </DialogClose>
-        </DialogContent>
-      </Dialog>
+      <AppDialog
+        open={aboutOpen}
+        onOpenChange={setAboutOpen}
+        title={t("aboutApp")}
+        description={t("aboutDescription")}
+        finalFocus={() =>
+          document.querySelector<HTMLButtonElement>("[data-about-entry]")
+        }
+      >
+        <img
+          src={appLogo}
+          alt=""
+          draggable={false}
+          className="h-auto w-48 max-w-full"
+        />
+        <p>{t("version", { version: appVersion })}</p>
+      </AppDialog>
     </>
   );
 }

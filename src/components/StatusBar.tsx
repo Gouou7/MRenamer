@@ -1,17 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Progress as ProgressBar } from "@/components/ui/progress";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogClose,
-} from "@/components/ui/dialog";
+import { AppDialog } from "@/components/AppDialog";
 import type { Progress } from "@/lib/types";
 
 type Props = {
@@ -30,6 +23,7 @@ type Props = {
 export function StatusBar(props: Props) {
   const { t } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsTrigger = useRef<HTMLButtonElement>(null);
   const text =
     props.error?.message ||
     (props.recovery
@@ -99,6 +93,7 @@ export function StatusBar(props: Props) {
           )}
           {props.error?.detail && (
             <Button
+              ref={detailsTrigger}
               size="xs"
               variant="ghost"
               onClick={() => setDetailsOpen(true)}
@@ -123,21 +118,15 @@ export function StatusBar(props: Props) {
           )}
         </div>
       </footer>
-      <Dialog
+      <AppDialog
         open={detailsOpen && !!props.error?.detail}
         onOpenChange={setDetailsOpen}
+        title={t("showDetails")}
+        description={props.error?.message}
+        finalFocus={detailsTrigger}
       >
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>{t("showDetails")}</DialogTitle>
-            <DialogDescription>{props.error?.message}</DialogDescription>
-          </DialogHeader>
-          <pre className="notification-details">{props.error?.detail}</pre>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("close")}
-          </DialogClose>
-        </DialogContent>
-      </Dialog>
+        <pre className="notification-details">{props.error?.detail}</pre>
+      </AppDialog>
     </>
   );
 }

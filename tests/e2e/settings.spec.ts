@@ -24,13 +24,13 @@ test("settings stays in the main window and preserves the workspace", async ({
   await expect(
     dialog.getByRole("button", { name: /^(恢复默认设置|重置界面布局)$/ }),
   ).toHaveCount(0);
-  for (const name of ["通用", "添加偏好", "变量"])
+  for (const name of ["通用", "添加偏好"])
     await expect(
       dialog.getByRole("group", { name, exact: true }),
     ).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "可用变量", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
+  ).toHaveCount(0);
   await dialog
     .getByRole("combobox", { name: "外观", exact: true })
     .selectOption("dark");
@@ -121,7 +121,7 @@ test("folder contents preferences persist and only affect the contents action", 
 
 for (const language of ["zh-CN", "en"]) {
   for (const theme of ["light", "dark"]) {
-    test(`settings accordion and keyboard at 760px ${language} ${theme}`, async ({
+    test(`settings align labels and selects at 760px ${language} ${theme}`, async ({
       page,
     }) => {
       await page.addInitScript(
@@ -141,21 +141,26 @@ for (const language of ["zh-CN", "en"]) {
         "font-size",
         "13px",
       );
-      const trigger = dialog.getByRole("button", {
-        name: zh ? "可用变量" : "Available variables",
-        exact: true,
-      });
-      await expect(trigger).toHaveAttribute("aria-expanded", "false");
-      await expect(dialog.locator('[data-slot="accordion-item"]')).toHaveCount(
-        1,
-      );
       await expect(dialog.locator(".variable-definitions dt")).toHaveCount(0);
       for (const label of await dialog
         .locator('[data-slot="field-label"]')
         .all())
         await expect(label).toHaveCSS("font-size", "12px");
-      for (const field of await dialog.getByRole("combobox").all())
-        await expect(field).toHaveCSS("font-size", "12px");
+      const selectRows = dialog
+        .locator('[data-slot="field"]')
+        .filter({ has: page.getByRole("combobox") });
+      await expect(selectRows).toHaveCount(2);
+      for (const row of await selectRows.all()) {
+        const select = row.getByRole("combobox");
+        await expect(select).toHaveCSS("font-size", "12px");
+        const input = (await select.boundingBox())!;
+        const label = (await row.locator("label").boundingBox())!;
+        expect(label.x + label.width).toBeLessThan(input.x);
+        expect(label.y + label.height / 2).toBeCloseTo(
+          input.y + input.height / 2,
+          0,
+        );
+      }
       const appearance = dialog.getByRole("combobox").first();
       // Native option navigation is OS-owned. Verify keyboard traversal
       // separately from choosing a value through Playwright's native select API.
@@ -173,42 +178,12 @@ for (const language of ["zh-CN", "en"]) {
       await page.screenshot({
         path: `.work/screenshots/settings-dialog-${language}-${theme}.png`,
       });
-      await trigger.focus();
-      await page.keyboard.press("Space");
-      await expect(trigger).toHaveAttribute("aria-expanded", "true");
-      await expect(dialog.locator(".variable-definitions dt")).toHaveCount(23);
-      await expect(dialog.locator('[data-slot="accordion-content"]')).toHaveCSS(
-        "--accordion-panel-height",
-        "auto",
-      );
-      await dialog
-        .locator(".variable-definitions dt")
-        .last()
-        .scrollIntoViewIfNeeded();
-      await expect(
-        dialog.locator(".variable-definitions dt").last(),
-      ).toBeInViewport();
       const bounds = (await dialog.boundingBox())!;
       expect(bounds.y).toBeGreaterThanOrEqual(0);
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(620);
-      expect(
-        await dialog
-          .locator(".settings-content")
-          .evaluate((element) => element.scrollHeight > element.clientHeight),
-      ).toBeTruthy();
-      await expect(
-        dialog.locator(".variable-definitions code").last(),
-      ).toHaveCSS("user-select", "text");
-      await page.screenshot({
-        path: `.work/screenshots/settings-accordion-${language}-${theme}.png`,
-      });
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      await expect(trigger).toHaveAttribute("aria-expanded", "false");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
-      await openSettings(page, zh);
-      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator("[data-settings-entry]")).toBeFocused();
     });
   }
 }

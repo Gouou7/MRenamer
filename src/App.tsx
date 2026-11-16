@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AppToolbar } from "@/components/AppToolbar";
+import { AppDialog } from "@/components/AppDialog";
 import {
   ResizablePanelGroup,
   ResizablePanel,
@@ -45,6 +46,7 @@ import {
   DrawerClose,
 } from "@/components/ui/drawer";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { VariablesReference } from "@/components/VariablesReference";
 import { StatusBar } from "@/components/StatusBar";
 import { RuleEditor } from "@/components/RuleEditor";
 import { RuleList } from "@/components/RuleList";
@@ -101,7 +103,9 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [overlay, setOverlay] = useState<"history" | "settings" | null>(null);
+  const [overlay, setOverlay] = useState<
+    "history" | "settings" | "variables" | null
+  >(null);
   const revision = useRef(0);
   const nextPreview = useRef<(() => Promise<void>) | null>(null);
   const previewRunning = useRef(false);
@@ -464,6 +468,7 @@ export default function App() {
             setEntries([]);
             setSelected(new Set());
           }}
+          onVariables={() => setOverlay("variables")}
           onSettings={() => setOverlay("settings")}
           onHistory={() => setOverlay("history")}
           onExit={() => {
@@ -672,6 +677,17 @@ export default function App() {
             updatePreferences(patch);
           }}
         />
+        <AppDialog
+          open={overlay === "variables"}
+          onOpenChange={(open) => !open && setOverlay(null)}
+          title={t("availableVariables")}
+          description={t("variablesHelp")}
+          finalFocus={() =>
+            document.querySelector<HTMLButtonElement>("[data-settings-entry]")
+          }
+        >
+          <VariablesReference />
+        </AppDialog>
         <Drawer
           open={overlay === "history"}
           onOpenChange={(value) => !value && setOverlay(null)}

@@ -36,7 +36,8 @@ test("about and exit menu actions work without extra toolbar buttons", async ({
 }) => {
   await mockDesktop(page, 0);
   await page.goto("/");
-  await page.getByRole("menuitem", { name: "关于", exact: true }).click();
+  const about = page.getByRole("menuitem", { name: "关于", exact: true });
+  await about.click();
   await page
     .getByRole("menuitem", { name: "关于 MRenamer", exact: true })
     .click();
@@ -45,8 +46,11 @@ test("about and exit menu actions work without extra toolbar buttons", async ({
   );
   await page
     .getByRole("dialog")
+    .locator(".app-dialog-header")
     .getByRole("button", { name: "关闭", exact: true })
     .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(about).toBeFocused();
   await page.getByRole("menuitem", { name: "文件", exact: true }).click();
   await page.getByRole("menuitem", { name: "退出", exact: true }).click();
   await expect
