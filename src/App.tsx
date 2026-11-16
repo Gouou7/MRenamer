@@ -103,6 +103,8 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [overlay, setOverlay] = useState<"history" | "settings" | null>(null);
   const revision = useRef(0);
+  const nextPreview = useRef<(() => Promise<void>) | null>(null);
+  const previewRunning = useRef(false);
   const locked = useRef(false);
   const loadRef = useRef<(paths: string[]) => Promise<void>>(async () => {});
   const verticalLayout = useDefaultLayout({
@@ -189,29 +191,40 @@ export default function App() {
       return;
     }
     setPending(true);
-    const timer = setTimeout(() => {
-      void invoke<RenamePlan>("preview_rename", {
-        ids: ordered.map((e) => e.id),
-        selected: applicable,
-        rules,
-        revision: current,
-      })
-        .then((result) => {
-          if (current === revision.current) {
-            setPlan(result);
-            setPlanKey(previewKey);
-            setPending(false);
-          }
-        })
-        .catch((e) => {
-          if (current === revision.current) {
-            report(e);
-            setPending(false);
-          }
-        });
+    const timer = setTimeout(async () => {
+      nextPreview.current = async () => {
+        if (current !== revision.current) return;
+        try {
+          const result = await invoke<RenamePlan>("preview_rename", {
+            ids: ordered.map((e) => e.id),
+            selected: applicable,
+            rules,
+            revision: current,
+          });
+          if (current !== revision.current) return;
+          setPlan(result);
+          setPlanKey(previewKey);
+        } catch (e) {
+          if (current === revision.current) report(e);
+        } finally {
+          if (current === revision.current) setPending(false);
+        }
+      };
+      if (previewRunning.current) return;
+      previewRunning.current = true;
+      try {
+        while (nextPreview.current && !locked.current) {
+          const preview = nextPreview.current;
+          nextPreview.current = null;
+          await preview();
+        }
+      } finally {
+        previewRunning.current = false;
+      }
     }, 200);
     return () => {
       clearTimeout(timer);
+      nextPreview.current = null;
       ++revision.current;
     };
   }, [ordered, applicable, rules, desktop, busy, report, previewKey]);

@@ -25,19 +25,35 @@ test("ten thousand rows are virtualized and scrolling reaches the last row", asy
     fullPage: true,
   });
 });
-test("a late preview response cannot replace the latest parameters", async ({
+test("a running preview is followed only by the latest pending parameters", async ({
   page,
 }) => {
   await mockDesktop(page, 2);
+  await page.clock.install();
   await page.goto("/");
+  await page.evaluate(() => {
+    const win = window as any;
+    win.__firstPreviewGate = new Promise<void>((resolve) => {
+      win.__releaseFirstPreview = resolve;
+    });
+  });
   await addFiles(page);
   await page.getByRole("button", { name: /自动编号/ }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__previewCalls.includes(1)))
-    .toBeTruthy();
-  await page.getByLabel("起始值", { exact: true }).fill("2");
-  await expect(page.locator("tbody")).toContainText("2_image0.png");
-  await page.waitForTimeout(1000);
+  const previewStarts = () =>
+    page.evaluate(() =>
+      (window as any).__previewCalls.filter(Number.isInteger),
+    );
+  await expect.poll(previewStarts).toEqual([1]);
+  const start = page.getByLabel("起始值", { exact: true });
+  await start.fill("2");
+  await page.clock.runFor(250);
+  await start.fill("3");
+  await page.clock.runFor(250);
+  expect(await previewStarts()).toEqual([1]);
+  await expect(page.getByRole("button", { name: "执行命名" })).toBeDisabled();
+  await page.evaluate(() => (window as any).__releaseFirstPreview());
+  await expect(page.locator("tbody")).toContainText("3_image0.png");
+  expect(await previewStarts()).toEqual([1, 3]);
   await expect(page.locator("tbody")).not.toContainText("1_image0.png");
   await expect(page.getByRole("button", { name: "执行命名" })).toBeEnabled();
 });

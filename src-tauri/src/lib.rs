@@ -16,16 +16,20 @@ mod desktop {
     };
     use std::{
         path::{Path, PathBuf},
-        sync::{Arc, Mutex},
+        sync::{Arc, Mutex, OnceLock},
     };
     use tauri::{Emitter, Manager};
-    use tauri_plugin_window_state::StateFlags;
+    use tauri_plugin_window_state::{StateFlags, WindowExt};
+
+    const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
+        .union(StateFlags::POSITION)
+        .union(StateFlags::MAXIMIZED);
 
     struct State(Arc<Mutex<Engine>>);
     struct ConfigurationState {
         directory: PathBuf,
         store: Mutex<Option<configuration::Configuration>>,
-        window_issue: Option<AppError>,
+        window_issue: OnceLock<AppError>,
     }
 
     fn configure_window_state(
@@ -49,12 +53,8 @@ mod desktop {
         app.plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(filename)
-                .with_state_flags(
-                    StateFlags::SIZE
-                        | StateFlags::POSITION
-                        | StateFlags::MAXIMIZED
-                        | StateFlags::VISIBLE,
-                )
+                .with_state_flags(WINDOW_STATE_FLAGS)
+                .skip_initial_state("main")
                 .build(),
         )
         .map_err(|e| AppError::new("configurationRead", e))?;
@@ -62,40 +62,50 @@ mod desktop {
     }
 
     #[tauri::command]
-    fn load_configuration(
-        state: tauri::State<'_, ConfigurationState>,
+    async fn load_configuration(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
         legacy: configuration::Values,
     ) -> Result<configuration::Snapshot> {
-        let mut store = state
-            .store
-            .lock()
-            .map_err(|e| AppError::new("configurationRead", e))?;
-        if store.is_none() {
-            *store = Some(configuration::Configuration::open(
-                &state.directory,
-                &legacy,
-            )?);
-        }
-        let mut snapshot = store.as_ref().unwrap().snapshot();
-        if let Some(issue) = &state.window_issue {
-            snapshot.issues.push(issue.clone());
-        }
-        Ok(snapshot)
+        let state = Arc::clone(state.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut store = state
+                .store
+                .lock()
+                .map_err(|e| AppError::new("configurationRead", e))?;
+            if store.is_none() {
+                *store = Some(configuration::Configuration::open(
+                    &state.directory,
+                    &legacy,
+                )?);
+            }
+            let mut snapshot = store.as_ref().unwrap().snapshot();
+            if let Some(issue) = state.window_issue.get() {
+                snapshot.issues.push(issue.clone());
+            }
+            Ok(snapshot)
+        })
+        .await
+        .map_err(|e| AppError::new("configurationRead", e))?
     }
     #[tauri::command]
-    fn save_configuration(
-        state: tauri::State<'_, ConfigurationState>,
+    async fn save_configuration(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
         group: String,
         changes: std::collections::BTreeMap<String, Option<String>>,
         reset: bool,
     ) -> Result<crate::configuration::Values> {
-        state
-            .store
-            .lock()
-            .map_err(|e| AppError::new("configurationSave", e))?
-            .as_mut()
-            .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?
-            .save(&group, changes, reset)
+        let state = Arc::clone(state.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            state
+                .store
+                .lock()
+                .map_err(|e| AppError::new("configurationSave", e))?
+                .as_mut()
+                .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?
+                .save(&group, changes, reset)
+        })
+        .await
+        .map_err(|e| AppError::new("configurationSave", e))?
     }
     #[tauri::command]
     fn list_variables() -> Vec<crate::template::VariableDefinition> {
@@ -275,28 +285,33 @@ mod desktop {
 
     pub fn run() {
         tauri::Builder::default()
+            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }))
             .plugin(
                 tauri_plugin_snap_layout::init()
                     .button_id("window-maximize")
                     .build(),
             )
-            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }))
             .plugin(tauri_plugin_dialog::init())
             .plugin(tauri_plugin_clipboard_manager::init())
             .setup(|app| {
                 let directory = app.path().config_dir()?.join(APP_SUBDIRECTORY);
-                let window_issue =
-                    configure_window_state(app.handle(), &directory).unwrap_or_else(Some);
-                app.manage(ConfigurationState {
+                let window_state = configure_window_state(app.handle(), &directory);
+                let restore_window_state = window_state.is_ok();
+                let configuration = Arc::new(ConfigurationState {
                     directory,
                     store: Mutex::new(None),
-                    window_issue,
+                    window_issue: OnceLock::new(),
                 });
+                if let Some(issue) = window_state.unwrap_or_else(Some) {
+                    let _ = configuration.window_issue.set(issue);
+                }
+                app.manage(Arc::clone(&configuration));
 
                 let database = history_path(&app.path().data_dir()?);
                 std::fs::create_dir_all(database.parent().expect("history directory"))?;
@@ -320,9 +335,18 @@ mod desktop {
                         .join(APP_SUBDIRECTORY)
                         .join("webview"),
                 );
-                let _window = builder.build()?;
+                let window = builder.build()?;
+                if restore_window_state {
+                    if let Err(error) = window.restore_state(WINDOW_STATE_FLAGS) {
+                        let _ = configuration
+                            .window_issue
+                            .set(AppError::new("configurationRead", error));
+                    }
+                }
                 #[cfg(all(windows, not(debug_assertions)))]
-                disable_browser_accelerators(&_window)?;
+                disable_browser_accelerators(&window)?;
+                window.show()?;
+                let _ = window.set_focus();
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![

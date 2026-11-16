@@ -99,13 +99,19 @@ test("native settings migrate once and remain independent of legacy WebView valu
     settings.getByRole("combobox", { name: "Appearance", exact: true }),
   ).toHaveValue("light");
   await settings
-    .getByRole("button", { name: "Restore default settings", exact: true })
-    .click();
-  await expect(settings.getByRole("combobox").first()).toHaveValue("system");
+    .getByRole("combobox", { name: "Language", exact: true })
+    .selectOption("system");
+  await expect(
+    settings.getByRole("dialog", { name: "设置", exact: true }),
+  ).toBeVisible();
   await page.reload();
   settings = await openSettings(page);
-  await expect(settings.getByRole("combobox").first()).toHaveValue("system");
-  await expect(settings.getByRole("combobox").nth(1)).toHaveValue("system");
+  await expect(
+    settings.getByRole("combobox", { name: "外观", exact: true }),
+  ).toHaveValue("light");
+  await expect(
+    settings.getByRole("combobox", { name: "语言", exact: true }),
+  ).toHaveValue("system");
 });
 
 test("failed native writes are visible and later changes can retry", async ({

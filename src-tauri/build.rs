@@ -2,6 +2,20 @@ fn main() {
     #[cfg(feature = "desktop")]
     {
         println!("cargo:rerun-if-changed=icons");
-        tauri_build::build();
+        let manifest = tauri_build::AppManifest::new().commands(&[
+            "load_configuration",
+            "save_configuration",
+            "system_accent_color",
+            "list_variables",
+            "scan_entries",
+            "scan_folder_contents",
+            "preview_rename",
+            "execute_rename",
+            "list_history",
+            "clear_history",
+            "undo_rename",
+        ]);
+        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+            .expect("Unable to configure Tauri");
     }
 }

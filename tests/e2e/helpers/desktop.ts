@@ -286,8 +286,8 @@ export async function mockDesktop(
               (r: any) => r.config.type === "number",
             )?.config.start;
             win.__previewCalls.push(start);
-            if (start === 1)
-              await new Promise((resolve) => setTimeout(resolve, 900));
+            if (start === 1 && win.__firstPreviewGate)
+              await win.__firstPreviewGate;
             const selected = new Set(args.selected);
             const plan = {
               id: `plan-${args.revision}`,

@@ -5,6 +5,31 @@ import "./index.css";
 import App from "./App";
 import i18n from "./lib/i18n";
 import { initializeConfiguration, settingsStorage } from "./lib/configuration";
+
+const reportStartup: React.ProfilerOnRenderCallback = (
+  _id,
+  phase,
+  _actualDuration,
+  _baseDuration,
+  _startTime,
+  commitTime,
+) => {
+  if (phase !== "mount") return;
+  const report = () => {
+    const [navigation] = performance.getEntriesByType(
+      "navigation",
+    ) as PerformanceNavigationTiming[];
+    if (!navigation) return;
+    console.info("[MRenamer startup]", {
+      viteResponseMs: Math.round(navigation.responseStart),
+      webviewLoadedMs: Math.round(navigation.domComplete),
+      reactMountedMs: Math.round(commitTime),
+    });
+  };
+  if (document.readyState === "complete") report();
+  else window.addEventListener("load", report, { once: true });
+};
+
 async function start() {
   if (isTauri()) {
     document.addEventListener("contextmenu", (event) => {
@@ -36,10 +61,19 @@ async function start() {
         ? "zh-CN"
         : "en",
   );
-  ReactDOM.createRoot(document.getElementById("root")!).render(
+  const app = (
     <React.StrictMode>
       <App />
-    </React.StrictMode>,
+    </React.StrictMode>
+  );
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    import.meta.env.DEV && isTauri() ? (
+      <React.Profiler id="MRenamer" onRender={reportStartup}>
+        {app}
+      </React.Profiler>
+    ) : (
+      app
+    ),
   );
 }
 void start();

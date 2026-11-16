@@ -56,6 +56,8 @@ pnpm tauri dev
 
 使用 `pnpm dev` 可预览界面，文件操作需要桌面版。只编译桌面程序可运行 `pnpm tauri build --no-bundle`。
 
+排查桌面开发版启动延迟时，在 WebView 开发者工具的控制台查看 `[MRenamer startup]`，可对照 Vite 首次响应、页面加载和 React 挂载的耗时。
+
 ### 打包安装程序
 
 在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于 `src-tauri/target/release/bundle/` 下。
