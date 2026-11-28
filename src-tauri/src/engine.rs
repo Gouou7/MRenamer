@@ -27,18 +27,37 @@ impl Engine {
         progress: &dyn Fn(Progress),
     ) -> Result<Vec<FileEntry>> {
         self.plan = None;
+        let paths = paths
+            .into_iter()
+            .map(|raw| {
+                let path = PathBuf::from(raw);
+                let path = if path.is_absolute() {
+                    path
+                } else {
+                    std::env::current_dir()?.join(path)
+                };
+                // Resolve the selected entry's ancestors while leaving the entry itself
+                // available for link detection in scan_paths.
+                if let Some((parent, name)) = path.parent().zip(path.file_name()) {
+                    Ok(dunce::canonicalize(parent)?.join(name))
+                } else {
+                    dunce::canonicalize(path)
+                }
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        self.scan_paths(paths, contents, recursive, progress)
+    }
+    fn scan_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        contents: bool,
+        recursive: bool,
+        progress: &dyn Fn(Progress),
+    ) -> Result<Vec<FileEntry>> {
         let mut result = Vec::new();
         let mut seen = HashSet::new();
-        let mut stack: Vec<(PathBuf, bool)> = paths
-            .into_iter()
-            .map(|p| (PathBuf::from(p), true))
-            .collect();
-        while let Some((raw, root)) = stack.pop() {
-            let lexical = if raw.is_absolute() {
-                raw
-            } else {
-                std::env::current_dir()?.join(raw)
-            };
+        let mut stack: Vec<(PathBuf, bool)> = paths.into_iter().map(|path| (path, true)).collect();
+        while let Some((lexical, root)) = stack.pop() {
             let link = platform::check_ancestors(&lexical).is_err();
             let path = if link {
                 lexical
@@ -125,19 +144,13 @@ impl Engine {
         self.plan = None;
         let mut children = Vec::new();
         for path in paths {
-            let path = Path::new(&path);
-            platform::check_ancestors(path)?;
-            for child in std::fs::read_dir(path)? {
-                children.push(
-                    child?
-                        .path()
-                        .to_str()
-                        .ok_or_else(|| AppError::new("unsupportedName", path.display()))?
-                        .to_string(),
-                );
+            let path = dunce::canonicalize(path)?;
+            platform::check_ancestors(&path)?;
+            for child in std::fs::read_dir(&path)? {
+                children.push(child?.path());
             }
         }
-        let mut entries = self.scan(children, recursive, recursive, progress)?;
+        let mut entries = self.scan_paths(children, recursive, recursive, progress)?;
         entries.retain(|entry| match entry.kind.as_str() {
             "file" => include_files,
             "directory" => include_folders,

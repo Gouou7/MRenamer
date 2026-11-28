@@ -57,21 +57,78 @@ fn locked_source_does_not_leave_staged_names() {
 }
 
 #[cfg(unix)]
+fn link_directory(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link_directory(target: &Path, link: &Path) {
+    let output = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(any(unix, windows))]
 #[test]
-fn links_and_link_ancestors_are_not_scanned() {
-    use std::os::unix::fs::symlink;
+fn linked_ancestors_are_resolved_for_rename_and_undo() {
     let t = tempdir().unwrap();
     let real = t.path().join("real");
-    fs::create_dir(&real).unwrap();
-    fs::write(real.join("a"), "content").unwrap();
-    let link = t.path().join("alias");
-    symlink(&real, &link).unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
-    let entries = load(&mut e, &link, true);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].kind, "link");
-    let entries = load(&mut e, &link.join("a"), true);
-    assert_eq!(entries[0].kind, "link");
+    let folder = real.join("sub");
+    let file = folder.join("a.txt");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(&file, "original").unwrap();
+    let alternate = t.path().join("alternate");
+    fs::create_dir_all(alternate.join("sub")).unwrap();
+    fs::write(alternate.join("sub/a.txt"), "alternate").unwrap();
+    let alias = t.path().join("alias");
+    link_directory(&real, &alias);
+
+    let db = t.path().join("j.db");
+    let mut engine = Engine::open(&db).unwrap();
+    let entries = engine
+        .scan(
+            [alias.join("sub"), alias.join("sub/a.txt"), file.clone()]
+                .into_iter()
+                .map(|path| path.to_str().unwrap().into())
+                .collect(),
+            false,
+            false,
+            &noop,
+        )
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].path, folder.to_str().unwrap());
+    assert_eq!(entries[1].path, file.to_str().unwrap());
+    let ids: Vec<_> = entries.into_iter().map(|entry| entry.id).collect();
+    let plan = engine
+        .preview(ids.clone(), ids, vec![add("new_")], 0)
+        .unwrap();
+    assert_eq!(plan.conflicts, 0);
+    assert_eq!(plan.changes, 2);
+    let renamed = real.join("new_sub/new_a.txt");
+    assert_eq!(plan.rows[1].target_path, renamed.to_str().unwrap());
+
+    fs::rename(&alias, t.path().join("old_alias")).unwrap();
+    link_directory(&alternate, &alias);
+    let op = engine.execute(&plan.id, &noop).unwrap();
+    assert_eq!(fs::read_to_string(&renamed).unwrap(), "original");
+    assert_eq!(
+        fs::read_to_string(alias.join("sub/a.txt")).unwrap(),
+        "alternate"
+    );
+
+    drop(engine);
+    Engine::open(&db).unwrap().undo(&op.id, &noop).unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "original");
+    assert!(!renamed.exists());
 }
 fn noop(_: Progress) {}
 
@@ -145,28 +202,25 @@ fn folder_contents_respects_kind_and_recursion_preferences() {
     assert_eq!(entries[0].name, "objects");
 }
 
-#[cfg(windows)]
+#[cfg(any(unix, windows))]
 #[test]
-fn folder_contents_does_not_follow_junctions_or_link_ancestors() {
+fn folder_contents_resolves_selected_directory_and_skips_discovered_links() {
     let t = tempdir().unwrap();
     let root = t.path().join("objects");
     let outside = t.path().join("outside");
     fs::create_dir(&root).unwrap();
-    fs::create_dir(&outside).unwrap();
-    fs::write(outside.join("secret.txt"), "content").unwrap();
-    let junction = root.join("junction");
-    let output = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(&junction)
-        .arg(&outside)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let nested = outside.join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    let file = nested.join("sample.txt");
+    fs::write(&file, "content").unwrap();
+    let alias = root.join("alias");
+    link_directory(&outside, &alias);
     let mut e = Engine::open(&t.path().join("journal.db")).unwrap();
+
+    let entries = load(&mut e, &alias, true);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].error.as_deref(), Some("unsupportedLink"));
+
     let entries = e
         .scan_folder_contents(
             vec![root.to_str().unwrap().into()],
@@ -179,16 +233,22 @@ fn folder_contents_does_not_follow_junctions_or_link_ancestors() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].kind, "link");
     assert_eq!(entries[0].error.as_deref(), Some("unsupportedLink"));
-    let error = e
+    let entries = e
         .scan_folder_contents(
-            vec![junction.to_str().unwrap().into()],
+            vec![
+                alias.to_str().unwrap().into(),
+                alias.join("nested").to_str().unwrap().into(),
+            ],
             true,
-            true,
+            false,
             true,
             &noop,
         )
-        .unwrap_err();
-    assert_eq!(error.code, "unsupportedLink");
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].path, file.to_str().unwrap());
+    execute(&mut e, &entries, vec![add("new_")]);
+    assert!(nested.join("new_sample.txt").is_file());
 }
 
 #[test]
