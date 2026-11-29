@@ -180,7 +180,7 @@ for (const [os, platform] of [
   ["macOS", "MacIntel"],
   ["Linux", "Linux x86_64"],
 ]) {
-  test(`${os} native close requests cannot interrupt file operations`, async ({
+  test(`${os} can close from history after file operations finish`, async ({
     page,
   }) => {
     await mockDesktop(page, 2, platform);
@@ -195,11 +195,15 @@ for (const [os, platform] of [
     });
     await execute.click();
     await expect(execute).toBeDisabled();
+    await page.getByRole("button", { name: "操作记录", exact: true }).click();
+    const history = page.getByRole("dialog", { name: "操作记录" });
+    await expect(history).toBeVisible();
     await page.evaluate(() =>
       (window as any).__emitWindowEvent("tauri://close-requested", null),
     );
     expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
     await expect(page.locator(".status-bar")).toContainText("已重命名2项");
+    await expect(history).toBeVisible();
     await page.evaluate(() =>
       (window as any).__emitWindowEvent("tauri://close-requested", null),
     );
@@ -208,6 +212,36 @@ for (const [os, platform] of [
       .toBe(1);
   });
 }
+
+test("Windows titlebar can close the app with history open", async ({
+  page,
+}) => {
+  await mockDesktop(page, 0);
+  await page.goto("/");
+  const opener = page.getByRole("button", { name: "操作记录", exact: true });
+  const history = page.getByRole("dialog", { name: "操作记录" });
+  await opener.click();
+  await expect(history).toBeVisible();
+  await expect(page.locator(".workspace")).toHaveAttribute("inert", "");
+  await page
+    .locator('[data-slot="drawer-overlay"]')
+    .click({ position: { x: 24, y: 24 } });
+  await expect(history).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await opener.press("Enter");
+  await expect(history).toBeVisible();
+  const controls = page.getByRole("group", { name: "窗口控制" });
+  await expect(controls.getByRole("button", { name: "最大化" })).toBeDisabled();
+  const close = controls.getByRole("button", { name: "关闭", exact: true });
+  await expect(close).toBeEnabled();
+  await close.click();
+  expect(await page.evaluate(() => (window as any).__closeCalls)).toBe(1);
+  await expect(history).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__emitWindowEvent("tauri://close-requested", null),
+  );
+  expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(1);
+});
 
 test("dragging is confined to noninteractive titlebar areas and follows native window state", async ({
   page,

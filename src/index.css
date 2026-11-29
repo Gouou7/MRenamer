@@ -30,6 +30,7 @@
   font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
   overscroll-behavior: none;
   --radius: 0.5rem;
+  --window-titlebar-height: 34px;
   --background: oklch(0.976 0 0);
   --foreground: oklch(0.24 0 0);
   --card: oklch(1 0 0);
@@ -129,7 +130,7 @@
   overflow: hidden;
 }
 .window-titlebar {
-  height: 34px;
+  height: var(--window-titlebar-height);
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   background: var(--card);
@@ -671,6 +672,10 @@
   height: min(62dvh, 560px);
   max-height: calc(100dvh - 48px);
   font-size: 12px;
+}
+.history-drawer-backdrop {
+  top: var(--window-titlebar-height);
+  min-height: 0;
 }
 .history-drawer [data-slot="drawer-content"] {
   user-select: none;

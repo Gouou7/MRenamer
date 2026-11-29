@@ -91,6 +91,7 @@ const canClearHistory = (entry: HistoryEntry) =>
 export default function App() {
   const { t, i18n } = useTranslation();
   const desktop = isTauri();
+  const windowsTitlebar = desktop && navigator.platform.startsWith("Win");
   useSystemAccent(desktop);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -115,6 +116,7 @@ export default function App() {
   const [overlay, setOverlay] = useState<
     "history" | "settings" | "variables" | null
   >(null);
+  const historyOpen = overlay === "history";
   const revision = useRef(0);
   const nextPreview = useRef<(() => Promise<void>) | null>(null);
   const previewRunning = useRef(false);
@@ -488,7 +490,8 @@ export default function App() {
     <VariableCatalogProvider onError={report}>
       <div className="app-shell">
         <AppToolbar
-          modalOpen={overlay !== null}
+          modalOpen={overlay !== null && !historyOpen}
+          historyOpen={historyOpen}
           onError={report}
           busy={busy}
           desktop={desktop}
@@ -523,7 +526,7 @@ export default function App() {
               void getCurrentWindow().close().catch(report);
           }}
         />
-        <main className="workspace">
+        <main className="workspace" inert={windowsTitlebar && historyOpen}>
           <section className="workbench">
             <ResizablePanelGroup
               orientation="vertical"
@@ -771,13 +774,25 @@ export default function App() {
           <VariablesReference />
         </AppDialog>
         <Drawer
-          open={overlay === "history"}
+          open={historyOpen}
           onOpenChange={(value) => !value && setOverlay(null)}
+          // On Windows the titlebar is inside the WebView. The inert workspace
+          // and the backdrop leave its close button accessible.
+          modal={!windowsTitlebar}
+          disablePointerDismissal={windowsTitlebar}
           showSwipeHandle
           swipeDirection="down"
         >
           <DrawerContent
             className="history-drawer"
+            backdropProps={
+              windowsTitlebar
+                ? {
+                    className: "history-drawer-backdrop",
+                    onClick: () => setOverlay(null),
+                  }
+                : undefined
+            }
             finalFocus={() =>
               document.querySelector<HTMLButtonElement>("[data-history-entry]")
             }

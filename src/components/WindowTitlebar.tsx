@@ -38,8 +38,8 @@ export function WindowTitlebar({
   const platform = navigator.platform;
   const macOSControls = desktop && platform.startsWith("Mac");
   const linuxTitlebar = desktop && platform.startsWith("Linux");
-  const closeBlocked = useRef(false);
-  closeBlocked.current = blocked || closeDisabled;
+  const closeBlocked = useRef(closeDisabled);
+  closeBlocked.current = closeDisabled;
   const [maximized, setMaximized] = useState(false);
   const [focused, setFocused] = useState(true);
   useEffect(() => {
@@ -180,7 +180,7 @@ export function WindowTitlebar({
             size="window"
             aria-label={t("close")}
             title={t("close")}
-            disabled={blocked || closeDisabled}
+            disabled={closeDisabled}
             onClick={onClose}
           >
             <X />

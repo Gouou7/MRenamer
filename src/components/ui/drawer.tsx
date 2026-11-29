@@ -97,16 +97,22 @@ function DrawerSwipeHandle({
 function DrawerContent({
   className,
   children,
+  backdropProps,
   ...props
-}: DrawerPrimitive.Popup.Props) {
+}: DrawerPrimitive.Popup.Props & {
+  backdropProps?: DrawerPrimitive.Backdrop.Props;
+}) {
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer();
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
   return (
     <DrawerPortal data-slot="drawer-portal">
-      {modal === true && (
-        <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
+      {(modal === true || backdropProps) && (
+        <DrawerOverlay
+          data-snap-points={hasSnapPoints ? "" : undefined}
+          {...backdropProps}
+        />
       )}
       <DrawerPrimitive.Viewport
         data-slot="drawer-viewport"
