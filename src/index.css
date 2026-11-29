@@ -846,9 +846,6 @@
   font-size: 11px;
 }
 @media (max-width: 1099px) {
-  .file-heading-main {
-    flex-basis: 100%;
-  }
   .preview-label {
     display: none;
   }

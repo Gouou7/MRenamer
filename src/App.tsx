@@ -11,6 +11,7 @@ import {
   TextCursorInput,
   Replace,
   Scissors,
+  ListMinus,
   ListOrdered,
   MoveHorizontal,
   CaseSensitive,
@@ -305,6 +306,16 @@ export default function App() {
       report(e);
     }
   };
+  const removeDisabled = busy || !selected.size;
+  const clearDisabled = busy || !entries.length;
+  const removeSelected = () => {
+    setEntries((entries) => entries.filter((entry) => !selected.has(entry.id)));
+    setSelected(new Set());
+  };
+  const clearFiles = () => {
+    setEntries([]);
+    setSelected(new Set());
+  };
   const add = (type: RuleType) => {
     const rule = createRule(type);
     setRules((v) => [...v, rule]);
@@ -453,21 +464,13 @@ export default function App() {
             !!recovery
           }
           undoDisabled={busy || !undoable}
-          removeDisabled={busy || !selected.size}
-          clearDisabled={busy || !entries.length}
+          removeDisabled={removeDisabled}
+          clearDisabled={clearDisabled}
           onAdd={(directory) => void choose(directory)}
           onExecute={() => void execute()}
           onUndo={() => undoable && void undo(undoable.id)}
-          onRemove={() => {
-            setEntries((entries) =>
-              entries.filter((entry) => !selected.has(entry.id)),
-            );
-            setSelected(new Set());
-          }}
-          onClear={() => {
-            setEntries([]);
-            setSelected(new Set());
-          }}
+          onRemove={removeSelected}
+          onClear={clearFiles}
           onVariables={() => setOverlay("variables")}
           onSettings={() => setOverlay("settings")}
           onHistory={() => setOverlay("history")}
@@ -603,6 +606,28 @@ export default function App() {
                         </span>
                       </div>
                     </div>
+                    {entries.length > 0 && (
+                      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          disabled={removeDisabled}
+                          onClick={removeSelected}
+                        >
+                          <ListMinus data-icon="inline-start" />
+                          {t("removeSelected")}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          disabled={clearDisabled}
+                          onClick={clearFiles}
+                        >
+                          <Trash2 data-icon="inline-start" />
+                          {t("clear")}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                   {rows.length ? (
                     <FileTable

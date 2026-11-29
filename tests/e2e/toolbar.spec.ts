@@ -31,6 +31,69 @@ test("edit menu retains list actions without search or filters", async ({
   );
 });
 
+for (const [language, theme] of [
+  ["zh-CN", "dark"],
+  ["en", "light"],
+]) {
+  test(`file list actions appear when populated and use the checked rows ${language} ${theme}`, async ({
+    page,
+  }) => {
+    await mockDesktop(page, 2);
+    await page.addInitScript(
+      ({ language, theme }) => {
+        localStorage.setItem("renamer.language", language);
+        localStorage.setItem("renamer.theme", theme);
+      },
+      { language, theme },
+    );
+    await page.setViewportSize({ width: 760, height: 620 });
+    await page.goto("/");
+
+    const chinese = language === "zh-CN";
+    const heading = page.locator(".files-heading");
+    const count = heading.locator("[data-slot=badge]");
+    const remove = heading.getByRole("button", {
+      name: chinese ? "移除所选" : "Remove selected",
+      exact: true,
+    });
+    const clear = heading.getByRole("button", {
+      name: chinese ? "清空" : "Clear",
+      exact: true,
+    });
+    await expect(heading.getByRole("button")).toHaveCount(0);
+    await page
+      .getByRole("menuitem", { name: chinese ? "文件" : "File", exact: true })
+      .click();
+    await page
+      .getByRole("menuitem", {
+        name: chinese ? "添加重命名文件" : "Add files",
+        exact: true,
+      })
+      .click();
+    await expect(count).toHaveText("2");
+    await expect(heading).toHaveCSS("height", "34px");
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    await expect(clear).toBeInViewport({ ratio: 1 });
+
+    await page.locator("thead").getByRole("checkbox").uncheck();
+    await expect(remove).toBeDisabled();
+    await expect(clear).toBeEnabled();
+    const rows = page.locator("tbody tr");
+    await rows.filter({ hasText: "image0.png" }).getByRole("checkbox").check();
+    await expect(remove).toBeEnabled();
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await expect(count).toHaveText("1");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("image1.png");
+    await expect(remove).toBeDisabled();
+
+    await clear.click();
+    await expect(count).toHaveText("0");
+    await expect(heading.getByRole("button")).toHaveCount(0);
+  });
+}
+
 test("about and exit menu actions work without extra toolbar buttons", async ({
   page,
 }) => {
