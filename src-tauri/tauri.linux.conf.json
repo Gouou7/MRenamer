@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/applications/mrenamer.desktop": "desktop/mrenamer.desktop"
+        }
+      },
+      "deb": {
+        "desktopTemplate": "desktop/launcher.desktop.in",
+        "files": {
+          "/usr/share/applications/mrenamer.desktop": "desktop/mrenamer.desktop"
+        }
+      },
+      "rpm": {
+        "desktopTemplate": "desktop/launcher.desktop.in",
+        "files": {
+          "/usr/share/applications/mrenamer.desktop": "desktop/mrenamer.desktop"
+        }
+      }
+    }
+  }
+}

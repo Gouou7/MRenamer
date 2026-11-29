@@ -1,0 +1,9 @@
+# Match the Wayland app ID without adding a second menu entry.
+[Desktop Entry]
+Type=Application
+Name=MRenamer
+Exec=mrenamer
+Icon=mrenamer
+NoDisplay=true
+Terminal=false
+Categories=Utility;FileTools;
