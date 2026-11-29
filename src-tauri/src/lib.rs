@@ -328,6 +328,8 @@ mod desktop {
                     .find(|w| w.label == "main")
                     .ok_or_else(|| std::io::Error::other("Missing main window configuration"))?;
                 let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), window)?;
+                #[cfg(target_os = "linux")]
+                let builder = builder.decorations(true);
                 #[cfg(any(target_os = "linux", windows))]
                 let builder = builder.data_directory(
                     app.path()

@@ -149,33 +149,65 @@ for (const language of ["zh-CN", "en"]) {
   }
 }
 
-test("native close requests cannot interrupt file operations", async ({
+test("Linux keeps the app toolbar below the native titlebar", async ({
   page,
 }) => {
-  await mockDesktop(page, 2, "MacIntel");
+  await mockDesktop(page, 0, "Linux x86_64");
+  await page.setViewportSize({ width: 760, height: 620 });
   await page.goto("/");
-  await addFiles(page);
-  await page.getByRole("button", { name: "自动编号", exact: true }).click();
-  await page.getByLabel("起始值", { exact: true }).fill("2");
-  const execute = page.getByRole("button", { name: "执行命名", exact: true });
-  await expect(execute).toBeEnabled();
-  await page.evaluate(() => {
-    (window as any).__executeDelay = 1500;
-  });
-  await execute.click();
-  await expect(execute).toBeDisabled();
-  await page.evaluate(() =>
-    (window as any).__emitWindowEvent("tauri://close-requested", null),
-  );
-  expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
-  await expect(page.locator(".status-bar")).toContainText("已重命名2项");
-  await page.evaluate(() =>
-    (window as any).__emitWindowEvent("tauri://close-requested", null),
-  );
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__destroyCalls))
-    .toBe(1);
+  const toolbar = page.locator(".app-header");
+  await expect(toolbar).toHaveCSS("height", "34px");
+  await expect(toolbar.locator(".window-controls")).toHaveCount(0);
+  await expect(toolbar.getByTestId("titlebar-drag-region")).toHaveCount(0);
+  const menu = toolbar.getByRole("menubar");
+  const actions = toolbar.locator(".header-actions");
+  await expect(menu).toBeInViewport();
+  await expect(actions).toBeInViewport();
+  expect((await menu.boundingBox())!.x).toBe(10);
+  const actionBounds = (await actions.boundingBox())!;
+  expect(actionBounds.x + actionBounds.width).toBe(750);
+  await page.mouse.dblclick(380, 17);
+  expect(await page.evaluate(() => (window as any).__windowCalls)).toEqual([]);
+  await expect(
+    actions.getByRole("button", { name: "执行命名", exact: true }),
+  ).toBeDisabled();
+  await actions.getByRole("button", { name: "操作记录", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "操作记录" })).toBeVisible();
 });
+
+for (const [os, platform] of [
+  ["macOS", "MacIntel"],
+  ["Linux", "Linux x86_64"],
+]) {
+  test(`${os} native close requests cannot interrupt file operations`, async ({
+    page,
+  }) => {
+    await mockDesktop(page, 2, platform);
+    await page.goto("/");
+    await addFiles(page);
+    await page.getByRole("button", { name: "自动编号", exact: true }).click();
+    await page.getByLabel("起始值", { exact: true }).fill("2");
+    const execute = page.getByRole("button", { name: "执行命名", exact: true });
+    await expect(execute).toBeEnabled();
+    await page.evaluate(() => {
+      (window as any).__executeDelay = 1500;
+    });
+    await execute.click();
+    await expect(execute).toBeDisabled();
+    await page.evaluate(() =>
+      (window as any).__emitWindowEvent("tauri://close-requested", null),
+    );
+    expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
+    await expect(page.locator(".status-bar")).toContainText("已重命名2项");
+    await page.evaluate(() =>
+      (window as any).__emitWindowEvent("tauri://close-requested", null),
+    );
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__destroyCalls))
+      .toBe(1);
+  });
+}
 
 test("dragging is confined to noninteractive titlebar areas and follows native window state", async ({
   page,

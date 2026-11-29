@@ -35,7 +35,9 @@ export function WindowTitlebar({
 }: Props) {
   const { t } = useTranslation();
   const desktop = isTauri();
-  const nativeControls = desktop && navigator.platform.startsWith("Mac");
+  const platform = navigator.platform;
+  const macOSControls = desktop && platform.startsWith("Mac");
+  const linuxTitlebar = desktop && platform.startsWith("Linux");
   const closeBlocked = useRef(false);
   closeBlocked.current = blocked || closeDisabled;
   const [maximized, setMaximized] = useState(false);
@@ -126,17 +128,20 @@ export function WindowTitlebar({
     <header
       className={cn("window-titlebar", className)}
       data-focused={focused}
-      data-native-controls={nativeControls ? "macos" : undefined}
+      data-native-controls={macOSControls ? "macos" : undefined}
+      data-native-titlebar={linuxTitlebar || undefined}
       onContextMenu={(event) => event.preventDefault()}
     >
       {children}
-      <div
-        className="titlebar-drag-region"
-        data-testid="titlebar-drag-region"
-        {...dragProps}
-      />
+      {!linuxTitlebar && (
+        <div
+          className="titlebar-drag-region"
+          data-testid="titlebar-drag-region"
+          {...dragProps}
+        />
+      )}
       {actions}
-      {desktop && !nativeControls && (
+      {desktop && !macOSControls && !linuxTitlebar && (
         <div
           className="window-controls"
           role="group"

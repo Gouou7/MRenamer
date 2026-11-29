@@ -141,6 +141,9 @@
 .window-titlebar[data-native-controls="macos"] {
   padding-left: 80px;
 }
+.window-titlebar[data-native-titlebar] {
+  justify-content: space-between;
+}
 .titlebar-drag-region {
   flex: 1;
   min-width: 80px;
