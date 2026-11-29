@@ -17,6 +17,7 @@ type Props = {
   message: string;
   progress: Progress | null;
   error: { message: string; detail: string } | null;
+  warning: { message: string; detail: string } | null;
   recovery: boolean;
   onRecover: () => void;
 };
@@ -24,6 +25,11 @@ export function StatusBar(props: Props) {
   const { t } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
+  const warning =
+    !props.error && !props.recovery && !props.busy && !props.pending
+      ? props.warning
+      : null;
+  const notification = props.error ?? warning;
   const text =
     props.error?.message ||
     (props.recovery
@@ -32,9 +38,10 @@ export function StatusBar(props: Props) {
         ? t(props.progress?.phase === "scan" ? "scan" : "busy")
         : props.pending
           ? t("refreshing")
-          : props.message || t(props.desktop ? "ready" : "browserOnly"));
+          : [props.message, warning?.message].filter(Boolean).join(" · ") ||
+            t(props.desktop ? "ready" : "browserOnly"));
   const Icon =
-    props.error || props.recovery
+    notification || props.recovery
       ? TriangleAlert
       : props.busy || props.pending
         ? LoaderCircle
@@ -59,7 +66,7 @@ export function StatusBar(props: Props) {
           className={cn(
             "status-message",
             props.error && "status-error",
-            !props.error && props.recovery && "status-warning",
+            (warning || (!props.error && props.recovery)) && "status-warning",
           )}
           role="status"
           aria-live="polite"
@@ -91,7 +98,7 @@ export function StatusBar(props: Props) {
               {t("recover")}
             </Button>
           )}
-          {props.error?.detail && (
+          {notification?.detail && (
             <Button
               ref={detailsTrigger}
               size="xs"
@@ -119,13 +126,13 @@ export function StatusBar(props: Props) {
         </div>
       </footer>
       <AppDialog
-        open={detailsOpen && !!props.error?.detail}
+        open={detailsOpen && !!notification?.detail}
         onOpenChange={setDetailsOpen}
         title={t("showDetails")}
-        description={props.error?.message}
+        description={notification?.message}
         finalFocus={detailsTrigger}
       >
-        <pre className="notification-details">{props.error?.detail}</pre>
+        <pre className="notification-details">{notification?.detail}</pre>
       </AppDialog>
     </>
   );

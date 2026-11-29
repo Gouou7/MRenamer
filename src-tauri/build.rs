@@ -13,6 +13,8 @@ fn main() {
             "execute_rename",
             "list_history",
             "clear_history",
+            "get_rename_log_status",
+            "open_rename_log",
             "undo_rename",
         ]);
         tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

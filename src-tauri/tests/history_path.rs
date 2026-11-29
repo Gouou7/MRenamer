@@ -1,41 +1,24 @@
 mod common;
 use renamer_lib::{
     engine::Engine,
-    storage::{history_path, Journal},
+    rename_log::{RenameLog, Retention, LOG_FILE},
+    storage::{APP_SUBDIRECTORY, RECOVERY_FILE},
 };
 use std::fs;
 
 #[test]
-fn stores_history_in_the_nested_data_directory() {
+fn new_storage_leaves_the_old_database_in_place() {
     let root = common::tempdir().unwrap();
-    let legacy = root
-        .path()
-        .join("dev.govo.mrenamer")
-        .join("history.sqlite3");
-    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-    let journal = Journal::open(&legacy).unwrap();
-    journal.create("legacy-operation", 1).unwrap();
-    journal.status("legacy-operation", "completed", "").unwrap();
-    drop(journal);
-
-    let path = history_path(root.path());
-    assert_eq!(path, root.path().join("dev.govo/mrenamer/history.sqlite3"));
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let engine = Engine::open(&path).unwrap();
-    assert!(engine.journal.history().unwrap().is_empty());
-    engine.journal.create("new-operation", 1).unwrap();
-    engine
+    let data = root.path().join(APP_SUBDIRECTORY);
+    fs::create_dir_all(&data).unwrap();
+    let legacy = data.join("history.sqlite3");
+    fs::write(&legacy, b"legacy operation data").unwrap();
+    assert!(Engine::open(&data.join(RECOVERY_FILE))
         .journal
-        .status("new-operation", "completed", "")
-        .unwrap();
-    drop(engine);
-
-    assert_eq!(
-        Engine::open(&path).unwrap().journal.history().unwrap()[0].id,
-        "new-operation"
-    );
-    assert_eq!(
-        Journal::open(&legacy).unwrap().history().unwrap()[0].id,
-        "legacy-operation"
-    );
+        .history()
+        .is_empty());
+    let mut log = RenameLog::new(data.join(LOG_FILE));
+    log.set_retention(Retention::Off, chrono::Utc::now());
+    assert!(!log.status().available);
+    assert_eq!(fs::read(legacy).unwrap(), b"legacy operation data");
 }

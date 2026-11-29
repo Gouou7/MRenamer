@@ -10,7 +10,7 @@ fn hardlink_target_outside_the_batch_is_a_conflict() {
     let target = t.path().join("new_a.txt");
     fs::write(&a, "content").unwrap();
     fs::hard_link(&a, &target).unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = load(&mut e, &a, false);
     let ids = entries.iter().map(|v| v.id.clone()).collect::<Vec<_>>();
     let plan = e.preview(ids.clone(), ids, vec![add("new_")], 0).unwrap();
@@ -29,7 +29,7 @@ fn locked_source_does_not_leave_staged_names() {
     let b = t.path().join("b.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = e
         .scan(
             vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
@@ -91,8 +91,8 @@ fn linked_ancestors_are_resolved_for_rename_and_undo() {
     let alias = t.path().join("alias");
     link_directory(&real, &alias);
 
-    let db = t.path().join("j.db");
-    let mut engine = Engine::open(&db).unwrap();
+    let recovery = t.path().join("rename-recovery.jsonl");
+    let mut engine = Engine::open(&recovery);
     let entries = engine
         .scan(
             [alias.join("sub"), alias.join("sub/a.txt"), file.clone()]
@@ -125,35 +125,39 @@ fn linked_ancestors_are_resolved_for_rename_and_undo() {
         "alternate"
     );
 
-    drop(engine);
-    Engine::open(&db).unwrap().undo(&op.id, &noop).unwrap();
+    engine.undo(&op.id, &noop).unwrap();
     assert_eq!(fs::read_to_string(file).unwrap(), "original");
     assert!(!renamed.exists());
 }
 fn noop(_: Progress) {}
 
 #[test]
-fn clearing_history_keeps_files_and_other_operations_undoable_after_restart() {
+fn clearing_history_keeps_files_and_other_operations_undoable_in_session() {
     let t = tempdir().unwrap();
     let a = t.path().join("a.txt");
     let b = t.path().join("b.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let path = t.path().join("journal.db");
-    let mut engine = Engine::open(&path).unwrap();
+    let path = t.path().join("rename-recovery.jsonl");
+    let mut engine = Engine::open(&path);
     let entries = load(&mut engine, &a, false);
     let first = execute(&mut engine, &entries, vec![add("new_")]);
     let entries = load(&mut engine, &b, false);
     let second = execute(&mut engine, &entries, vec![add("new_")]);
     engine.journal.clear_history(Some(&first.id)).unwrap();
-    drop(engine);
-    let mut engine = Engine::open(&path).unwrap();
     assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
     assert_eq!(fs::read_to_string(t.path().join("new_b.txt")).unwrap(), "B");
     engine.undo(&second.id, &noop).unwrap();
     assert_eq!(fs::read_to_string(&b).unwrap(), "B");
     assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
-    assert!(engine.journal.steps(&first.id).unwrap().is_empty());
+    assert!(engine.journal.changes(&first.id).is_empty());
+    drop(engine);
+    let mut restarted = Engine::open(&path);
+    assert!(restarted.journal.history().is_empty());
+    assert_eq!(
+        restarted.undo(&second.id, &noop).unwrap_err().code,
+        "nothingToUndo"
+    );
 }
 
 #[test]
@@ -164,7 +168,7 @@ fn folder_contents_respects_kind_and_recursion_preferences() {
     fs::write(root.join("a.txt"), "A").unwrap();
     fs::write(root.join("sub/b.txt"), "B").unwrap();
     fs::write(root.join("sub/nested/c.txt"), "C").unwrap();
-    let mut e = Engine::open(&t.path().join("journal.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     for (files, folders, recursive, expected) in [
         (true, true, false, vec!["a.txt", "sub"]),
         (true, false, false, vec!["a.txt"]),
@@ -215,7 +219,7 @@ fn folder_contents_resolves_selected_directory_and_skips_discovered_links() {
     fs::write(&file, "content").unwrap();
     let alias = root.join("alias");
     link_directory(&outside, &alias);
-    let mut e = Engine::open(&t.path().join("journal.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
 
     let entries = load(&mut e, &alias, true);
     assert_eq!(entries.len(), 1);
@@ -252,7 +256,7 @@ fn folder_contents_resolves_selected_directory_and_skips_discovered_links() {
 }
 
 #[test]
-fn alphabetic_preview_matches_execution_and_undo_after_restart() {
+fn alphabetic_preview_matches_execution_and_undo() {
     for (style, names) in [
         (NumberStyle::Upper, ["Za.txt", "AA子目录"]),
         (NumberStyle::Lower, ["za.txt", "aa子目录"]),
@@ -261,8 +265,8 @@ fn alphabetic_preview_matches_execution_and_undo_after_restart() {
         fs::write(t.path().join("a.txt"), "file content").unwrap();
         fs::create_dir(t.path().join("子目录")).unwrap();
         fs::write(t.path().join("子目录/child.txt"), "child content").unwrap();
-        let db = t.path().join("journal.db");
-        let mut engine = Engine::open(&db).unwrap();
+        let recovery = t.path().join("rename-recovery.jsonl");
+        let mut engine = Engine::open(&recovery);
         let entries = engine
             .scan(
                 ["a.txt", "子目录"]
@@ -307,8 +311,6 @@ fn alphabetic_preview_matches_execution_and_undo_after_restart() {
             fs::read_to_string(t.path().join(names[1]).join("child.txt")).unwrap(),
             "child content"
         );
-        drop(engine);
-        let mut engine = Engine::open(&db).unwrap();
         engine.undo(&op.id, &noop).unwrap();
         assert_eq!(
             fs::read_to_string(t.path().join("a.txt")).unwrap(),
@@ -355,21 +357,34 @@ fn execute(e: &mut Engine, entries: &[FileEntry], rules: Vec<RenameRule>) -> His
     e.execute(&plan.id, &noop).unwrap()
 }
 #[test]
-fn rename_nested_and_undo_after_restart() {
+fn rename_nested_and_undo() {
     let t = tempdir().unwrap();
     let root = t.path().join("folder");
     fs::create_dir_all(root.join("child")).unwrap();
     fs::write(root.join("child/file.txt"), "payload").unwrap();
-    let db = t.path().join("journal.db");
-    let mut e = Engine::open(&db).unwrap();
+    fs::write(root.join("child/keep.txt"), "unchanged name").unwrap();
+    let recovery = t.path().join("rename-recovery.jsonl");
+    let mut e = Engine::open(&recovery);
     let entries = load(&mut e, &root, true);
-    let op = execute(&mut e, &entries, vec![add("new_")]);
+    let ids = entries.iter().map(|entry| entry.id.clone()).collect();
+    let selected = entries
+        .iter()
+        .filter(|entry| entry.name != "keep.txt")
+        .map(|entry| entry.id.clone())
+        .collect();
+    let plan = e.preview(ids, selected, vec![add("new_")], 1).unwrap();
+    let op = e.execute(&plan.id, &noop).unwrap();
     assert_eq!(
         fs::read_to_string(t.path().join("new_folder/new_child/new_file.txt")).unwrap(),
         "payload"
     );
-    drop(e);
-    let mut e = Engine::open(&db).unwrap();
+    assert!(t.path().join("new_folder/new_child/keep.txt").exists());
+    assert_eq!(e.journal.changes(&op.id).len(), 3);
+    assert!(e.journal.changes(&op.id).iter().any(|change| change.to
+        == t.path()
+            .join("new_folder/new_child/new_file.txt")
+            .to_str()
+            .unwrap()));
     e.undo(&op.id, &noop).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("child/file.txt")).unwrap(),
@@ -383,7 +398,7 @@ fn exchange_names_and_case_only() {
     let b = t.path().join("ba.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = e
         .scan(
             vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
@@ -405,6 +420,11 @@ fn exchange_names_and_case_only() {
     let op = execute(&mut e, &entries, vec![movement]);
     assert_eq!(fs::read_to_string(&a).unwrap(), "B");
     assert_eq!(fs::read_to_string(&b).unwrap(), "A");
+    assert!(e
+        .journal
+        .changes(&op.id)
+        .iter()
+        .any(|change| change.from == a.to_str().unwrap() && change.to == b.to_str().unwrap()));
     e.undo(&op.id, &noop).unwrap();
     let entries = load(&mut e, &a, false);
     let case = RenameRule {
@@ -418,6 +438,10 @@ fn exchange_names_and_case_only() {
     };
     let op = execute(&mut e, &entries, vec![case]);
     assert!(t.path().join("AB.txt").exists());
+    assert_eq!(
+        e.journal.changes(&op.id)[0].to,
+        t.path().join("AB.txt").to_str().unwrap()
+    );
     e.undo(&op.id, &noop).unwrap();
     assert_eq!(fs::read_to_string(&a).unwrap(), "A");
 }
@@ -428,7 +452,7 @@ fn conflicts_and_stale_preview_do_not_touch_files() {
     let b = t.path().join("new_a.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = load(&mut e, &a, false);
     let ids = entries.iter().map(|x| x.id.clone()).collect::<Vec<_>>();
     let p = e
@@ -450,7 +474,7 @@ fn missing_selected_files_are_row_errors_and_can_be_excluded() {
     let b = t.path().join("b.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+    let mut engine = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = engine
         .scan(
             vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
@@ -494,7 +518,7 @@ fn unselected_changes_after_preview_do_not_block_execution() {
         let b = t.path().join("b.txt");
         fs::write(&a, "A").unwrap();
         fs::write(&b, "B").unwrap();
-        let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+        let mut engine = Engine::open(&t.path().join("rename-recovery.jsonl"));
         let entries = engine
             .scan(
                 vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
@@ -530,7 +554,7 @@ fn unselected_parent_identity_is_checked_without_requiring_unchanged_contents() 
         fs::create_dir(&parent).unwrap();
         let a = parent.join("a.txt");
         fs::write(&a, "A").unwrap();
-        let mut engine = Engine::open(&t.path().join("journal.db")).unwrap();
+        let mut engine = Engine::open(&t.path().join("rename-recovery.jsonl"));
         let entries = load(&mut engine, &parent, true);
         let ids = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
         let plan = engine
@@ -560,7 +584,7 @@ fn undo_collision_is_preflighted() {
     let t = tempdir().unwrap();
     let a = t.path().join("a.txt");
     fs::write(&a, "A").unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = load(&mut e, &a, false);
     let op = execute(&mut e, &entries, vec![add("new_")]);
     fs::write(&a, "B").unwrap();
@@ -569,35 +593,89 @@ fn undo_collision_is_preflighted() {
     assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
 }
 #[test]
-fn interrupted_pending_step_can_be_recovered() {
-    let t = tempdir().unwrap();
-    let a = t.path().join("a");
-    let b = t.path().join("b");
-    fs::write(&a, "content").unwrap();
-    let db = t.path().join("j.db");
-    let e = Engine::open(&db).unwrap();
-    let identity = fingerprint(&a).unwrap().identity;
-    e.journal.create("interrupted", 1).unwrap();
-    e.journal
-        .prepare(
-            "interrupted",
-            0,
-            a.to_str().unwrap(),
-            b.to_str().unwrap(),
-            &identity,
-        )
-        .unwrap();
-    platform::rename_no_replace(&a, &b).unwrap();
-    drop(e);
-    let mut e = Engine::open(&db).unwrap();
-    assert_eq!(e.journal.history().unwrap()[0].status, "recoveryNeeded");
-    assert_eq!(
-        e.journal.history().unwrap()[0].pending_paths,
-        vec![b.to_str().unwrap().to_string()]
-    );
-    e.undo("interrupted", &noop).unwrap();
-    assert_eq!(fs::read_to_string(&a).unwrap(), "content");
+fn interrupted_forward_step_can_be_recovered_before_or_after_the_move() {
+    for moved in [false, true] {
+        let t = tempdir().unwrap();
+        let a = t.path().join("a");
+        let b = t.path().join("b");
+        fs::write(&a, "content").unwrap();
+        let recovery = t.path().join("rename-recovery.jsonl");
+        let mut engine = Engine::open(&recovery);
+        let identity = fingerprint(&a).unwrap().identity;
+        engine
+            .journal
+            .create(
+                "interrupted",
+                vec![renamer_lib::storage::PathChange {
+                    from: a.to_str().unwrap().into(),
+                    to: b.to_str().unwrap().into(),
+                }],
+            )
+            .unwrap();
+        engine
+            .journal
+            .prepare(a.to_str().unwrap(), b.to_str().unwrap(), &identity)
+            .unwrap();
+        if moved {
+            platform::rename_no_replace(&a, &b).unwrap();
+        }
+        // Simulate a final partial record after all committed records.
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&recovery)
+            .unwrap()
+            .write_all(b"{\"event\":")
+            .unwrap();
+        drop(engine);
+        let mut engine = Engine::open(&recovery);
+        let entry = &engine.journal.history()[0];
+        assert_eq!(entry.status, "recoveryNeeded");
+        assert_eq!(
+            entry.pending_paths,
+            if moved {
+                vec![b.to_str().unwrap().to_string()]
+            } else {
+                vec![]
+            }
+        );
+        assert_eq!(
+            engine.undo("interrupted", &noop).unwrap().status,
+            "rolledBack"
+        );
+        assert_eq!(fs::read_to_string(&a).unwrap(), "content");
+        assert!(!b.exists());
+        assert!(!recovery.exists());
+    }
 }
+
+#[test]
+fn interrupted_undo_resumes_before_or_after_a_reverse_move() {
+    for moved in [false, true] {
+        let t = tempdir().unwrap();
+        let original = t.path().join("a.txt");
+        fs::write(&original, "content").unwrap();
+        let recovery = t.path().join("rename-recovery.jsonl");
+        let mut engine = Engine::open(&recovery);
+        let entries = load(&mut engine, &original, false);
+        let op = execute(&mut engine, &entries, vec![add("new_")]);
+        engine.journal.start_undo(&op.id).unwrap();
+        let (seq, step) = engine.journal.active_steps().next_back().unwrap();
+        let step = step.clone();
+        engine.journal.restore_intent(seq).unwrap();
+        if moved {
+            platform::rename_no_replace(Path::new(&step.to), Path::new(&step.from)).unwrap();
+        }
+        drop(engine);
+        let mut engine = Engine::open(&recovery);
+        assert_eq!(engine.journal.history()[0].status, "recoveryNeeded");
+        assert_eq!(engine.undo(&op.id, &noop).unwrap().status, "undone");
+        assert_eq!(fs::read_to_string(&original).unwrap(), "content");
+        assert!(!t.path().join("new_a.txt").exists());
+        assert!(!recovery.exists());
+    }
+}
+
 #[test]
 fn platform_never_overwrites_existing_target() {
     let t = tempdir().unwrap();
@@ -616,7 +694,7 @@ fn failure_after_first_final_move_rolls_back_without_overwriting() {
     let b = t.path().join("b.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut e = Engine::open(&t.path().join("j.db")).unwrap();
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = e
         .scan(
             vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
@@ -639,5 +717,5 @@ fn failure_after_first_final_move_rolls_back_without_overwriting() {
     assert_eq!(fs::read_to_string(a).unwrap(), "A");
     assert_eq!(fs::read_to_string(b).unwrap(), "B");
     assert_eq!(fs::read_to_string(occupied).unwrap(), "external");
-    assert_eq!(e.journal.history().unwrap()[0].status, "rolledBack");
+    assert_eq!(e.journal.history()[0].status, "rolledBack");
 }

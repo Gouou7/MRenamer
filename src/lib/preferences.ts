@@ -2,12 +2,28 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import i18n from "./i18n";
 import { settingsStorage, savePreferences } from "./configuration";
 
+export const logRetentionOptions = [
+  "1d",
+  "7d",
+  "30d",
+  "3mo",
+  "1y",
+  "forever",
+  "off",
+] as const;
+type LogRetention = (typeof logRetentionOptions)[number];
+
+function isLogRetention(value: unknown): value is LogRetention {
+  return logRetentionOptions.some((option) => option === value);
+}
+
 export type Preferences = {
   theme: "system" | "light" | "dark";
   language: "system" | "zh-CN" | "en";
   includeFiles: boolean;
   includeFolders: boolean;
   recursive: boolean;
+  logRetention: LogRetention;
 };
 const keys: Record<keyof Preferences, string> = {
   theme: "renamer.theme",
@@ -15,17 +31,20 @@ const keys: Record<keyof Preferences, string> = {
   includeFiles: "renamer.includeFiles",
   includeFolders: "renamer.includeFolders",
   recursive: "renamer.recursive",
+  logRetention: "renamer.logRetention",
 };
 
 function readPreferences(): Preferences {
   const theme = settingsStorage.getItem(keys.theme);
   const language = settingsStorage.getItem(keys.language);
+  const logRetention = settingsStorage.getItem(keys.logRetention);
   return {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     language: language === "zh-CN" || language === "en" ? language : "system",
     includeFiles: settingsStorage.getItem(keys.includeFiles) !== "false",
     includeFolders: settingsStorage.getItem(keys.includeFolders) !== "false",
     recursive: settingsStorage.getItem(keys.recursive) === "true",
+    logRetention: isLogRetention(logRetention) ? logRetention : "7d",
   };
 }
 
@@ -40,6 +59,8 @@ function validatedPatch(input: Partial<Preferences>): Partial<Preferences> {
   if (typeof input.includeFolders === "boolean")
     patch.includeFolders = input.includeFolders;
   if (typeof input.recursive === "boolean") patch.recursive = input.recursive;
+  if (isLogRetention(input.logRetention))
+    patch.logRetention = input.logRetention;
   return patch;
 }
 

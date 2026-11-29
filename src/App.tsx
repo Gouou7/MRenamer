@@ -16,9 +16,11 @@ import {
   MoveHorizontal,
   CaseSensitive,
   FolderOpen,
+  FileText,
   Check,
   LoaderCircle,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -61,6 +63,7 @@ import {
   type RenamePlan,
   type PreviewRow,
   type HistoryEntry,
+  type RenameLogStatus,
   type Progress,
 } from "@/lib/types";
 import { moveEntry, orderEntries } from "@/lib/order";
@@ -104,6 +107,11 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [recoveryIssue, setRecoveryIssue] = useState<AppError | null>(null);
+  const [logStatus, setLogStatus] = useState<RenameLogStatus>({
+    available: false,
+    issue: null,
+  });
   const [overlay, setOverlay] = useState<
     "history" | "settings" | "variables" | null
   >(null);
@@ -153,7 +161,17 @@ export default function App() {
     );
   }, []);
   const refreshHistory = useCallback(async () => {
-    if (desktop) setHistory(await invoke<HistoryEntry[]>("list_history"));
+    if (!desktop) return;
+    const result = await invoke<{
+      entries: HistoryEntry[];
+      recoveryIssue: AppError | null;
+    }>("list_history");
+    setHistory(result.entries);
+    setRecoveryIssue(result.recoveryIssue);
+  }, [desktop]);
+  const refreshLogStatus = useCallback(async () => {
+    if (desktop)
+      setLogStatus(await invoke<RenameLogStatus>("get_rename_log_status"));
   }, [desktop]);
   const { preferences, updatePreferences } = usePreferences(report);
   useEffect(() => subscribeConfigurationErrors(report), [report]);
@@ -161,6 +179,26 @@ export default function App() {
   useEffect(() => {
     void refreshHistory().catch(report);
   }, [refreshHistory, report]);
+  useEffect(() => {
+    if (!desktop) return;
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+    void listen<RenameLogStatus>("rename-log-status", (event) => {
+      if (!cancelled) setLogStatus(event.payload);
+    })
+      .then((unlisten) => {
+        if (cancelled) unlisten();
+        else {
+          cleanup = unlisten;
+          void refreshLogStatus().catch(report);
+        }
+      })
+      .catch(report);
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [desktop, refreshLogStatus, report]);
   useEffect(() => {
     if (active && !rules.some((r) => r.id === active))
       setActive(rules[0]?.id ?? null);
@@ -432,9 +470,10 @@ export default function App() {
       disabled={busy}
     />
   ) : null;
-  const errorLabel = error
-    ? t(`errors.${error.code}`, {
-        ...error.params,
+  const statusError = error ?? recoveryIssue;
+  const errorLabel = statusError
+    ? t(`errors.${statusError.code}`, {
+        ...statusError.params,
         defaultValue: t("errors.internal"),
       })
     : "";
@@ -461,9 +500,10 @@ export default function App() {
             planKey !== previewKey ||
             !plan?.changes ||
             !!plan?.conflicts ||
-            !!recovery
+            !!recovery ||
+            !!recoveryIssue
           }
-          undoDisabled={busy || !undoable}
+          undoDisabled={busy || !undoable || !!recoveryIssue}
           removeDisabled={removeDisabled}
           clearDisabled={clearDisabled}
           onAdd={(directory) => void choose(directory)}
@@ -473,7 +513,11 @@ export default function App() {
           onClear={clearFiles}
           onVariables={() => setOverlay("variables")}
           onSettings={() => setOverlay("settings")}
-          onHistory={() => setOverlay("history")}
+          onHistory={() => {
+            if (error?.code === "renameLogOpen") setError(null);
+            setOverlay("history");
+            void refreshLogStatus().catch(report);
+          }}
           onExit={() => {
             if (desktop && !locked.current)
               void getCurrentWindow().close().catch(report);
@@ -672,14 +716,25 @@ export default function App() {
             message={message}
             progress={progress}
             error={
-              error
+              statusError
                 ? {
                     message: detailLabel,
-                    detail: error.code === "invalidRule" ? "" : error.detail,
+                    detail:
+                      statusError.code === "invalidRule"
+                        ? ""
+                        : statusError.detail,
                   }
                 : null
             }
-            recovery={!!recovery}
+            warning={
+              logStatus.issue
+                ? {
+                    message: t(`errors.${logStatus.issue.code}`),
+                    detail: logStatus.issue.detail,
+                  }
+                : null
+            }
+            recovery={!!recovery && !recoveryIssue}
             onRecover={() => recovery && void undo(recovery.id)}
           />
         </main>
@@ -693,7 +748,9 @@ export default function App() {
               error.code === "layoutSave" ||
               error.code.startsWith("configuration"))
               ? error
-              : null
+              : logStatus.issue?.code === "renameLogCleanup"
+                ? logStatus.issue
+                : null
           }
           onChange={(patch) => {
             setError((previous) =>
@@ -726,9 +783,29 @@ export default function App() {
             }
           >
             <DrawerHeader>
-              <div className="flex items-center justify-between">
-                <DrawerTitle>{t("history")}</DrawerTitle>
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 text-left">
+                  <DrawerTitle>{t("history")}</DrawerTitle>
+                  <DrawerDescription className="text-xs">
+                    {t("sessionHistory")}
+                  </DrawerDescription>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {logStatus.available && (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      onClick={() => {
+                        setError((previous) =>
+                          previous?.code === "renameLogOpen" ? null : previous,
+                        );
+                        void invoke("open_rename_log").catch(report);
+                      }}
+                    >
+                      <FileText data-icon="inline-start" />
+                      {t("openRenameLog")}
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     size="compact"
@@ -752,90 +829,108 @@ export default function App() {
                   </DrawerClose>
                 </div>
               </div>
-              <DrawerDescription className="sr-only">
-                {t("history")}
-              </DrawerDescription>
             </DrawerHeader>
             <div className="history-scroll">
-              {error &&
-                ["database", "historyClear", "historyProtected"].includes(
-                  error.code,
-                ) && (
+              {statusError &&
+                [
+                  "recoveryJournal",
+                  "historyClear",
+                  "historyProtected",
+                  "renameLogOpen",
+                  "renameLogRead",
+                ].includes(statusError.code) && (
                   <Alert variant="destructive" className="history-error">
                     <AlertDescription>{errorLabel}</AlertDescription>
                   </Alert>
                 )}
+              {logStatus.issue && (
+                <Alert variant="destructive" className="history-error">
+                  <AlertDescription>
+                    {t(`errors.${logStatus.issue.code}`)}
+                  </AlertDescription>
+                </Alert>
+              )}
               {history.length ? (
                 <div className="history-list">
-                  {history.map((h) => (
-                    <article className="history-item" key={h.id}>
-                      <div className="flex items-center justify-between">
-                        <Badge
-                          variant={
-                            h.status === "recoveryNeeded"
-                              ? "destructive"
-                              : "secondary"
-                          }
-                        >
-                          {t(
-                            h.status === "completed"
-                              ? "historyCompleted"
-                              : h.status,
-                          )}
-                        </Badge>
-                        <div className="flex items-center gap-3">
-                          <span>{h.count}</span>
-                          <Button
-                            variant="secondary"
-                            size="icon-compact"
-                            aria-label={t("clearHistoryEntry")}
-                            title={t(
-                              canClearHistory(h)
-                                ? "clearHistoryEntry"
-                                : "errors.historyProtected",
+                  {history.map((entry) => {
+                    const created = new Date(entry.created * 1000);
+                    const deletable = canClearHistory(entry);
+                    return (
+                      <article className="history-item" key={entry.id}>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <Badge
+                              variant={
+                                entry.status === "recoveryNeeded"
+                                  ? "destructive"
+                                  : "secondary"
+                              }
+                            >
+                              {t(
+                                entry.status === "completed"
+                                  ? "historyCompleted"
+                                  : entry.status,
+                              )}
+                            </Badge>
+                            <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+                              {t("historyItemCount", { count: entry.count })}
+                            </span>
+                            <time dateTime={created.toISOString()}>
+                              {created.toLocaleString(i18n.language)}
+                            </time>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {entry.id === undoable?.id && (
+                              <Button
+                                size="sm"
+                                disabled={busy || !!recoveryIssue}
+                                onClick={() => void undo(entry.id)}
+                              >
+                                <Undo2 data-icon="inline-start" />
+                                {t(
+                                  entry.status === "completed"
+                                    ? "undoRename"
+                                    : "recover",
+                                )}
+                              </Button>
                             )}
-                            disabled={busy || !canClearHistory(h)}
-                            onClick={() => void clearHistory(h.id)}
-                          >
-                            <Trash2 />
-                          </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              title={
+                                deletable
+                                  ? undefined
+                                  : t("errors.historyProtected")
+                              }
+                              disabled={busy || !deletable}
+                              onClick={() => void clearHistory(entry.id)}
+                            >
+                              <Trash2 data-icon="inline-start" />
+                              {t("clearHistoryEntry")}
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                      <time>
-                        {new Date(h.created * 1000).toLocaleString(
-                          i18n.language,
+                        {entry.detail && (
+                          <details>
+                            <summary>{t("showDetails")}</summary>
+                            <pre>{entry.detail}</pre>
+                          </details>
                         )}
-                      </time>
-                      {h.detail && (
-                        <details>
-                          <summary>{t("showDetails")}</summary>
-                          <pre>{h.detail}</pre>
-                        </details>
-                      )}
-                      {!!h.pendingPaths?.length && (
-                        <details open>
-                          <summary>{t("pendingObjects")}</summary>
-                          <ul>
-                            {h.pendingPaths.map((path) => (
-                              <li key={path} className="break-all">
-                                {path}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      )}
-                      {h.id === undoable?.id && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => void undo(h.id)}
-                        >
-                          {t(h.status === "completed" ? "undo" : "recover")}
-                        </Button>
-                      )}
-                    </article>
-                  ))}
+                        {!!entry.pendingPaths?.length && (
+                          <details open>
+                            <summary>{t("pendingObjects")}</summary>
+                            <ul>
+                              {entry.pendingPaths.map((path) => (
+                                <li key={path} className="break-all">
+                                  {path}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </article>
+                    );
+                  })}
                 </div>
               ) : (
                 <Empty>

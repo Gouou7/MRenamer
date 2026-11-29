@@ -1,9 +1,9 @@
 use crate::model::{AppError, Result};
+use crate::rename_log::{Retention, RETENTION_KEY};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -43,6 +43,7 @@ fn defaults(group: &str) -> Values {
         ("renamer.includeFiles", "true"),
         ("renamer.includeFolders", "true"),
         ("renamer.recursive", "false"),
+        (RETENTION_KEY, "7d"),
     ]
     .into_iter()
     .map(|(k, v)| (k.into(), v.into()))
@@ -90,6 +91,7 @@ fn valid(group: &str, key: &str, value: &str) -> bool {
         return match key {
             "renamer.theme" => ["system", "light", "dark"].contains(&value),
             "renamer.language" => ["system", "zh-CN", "en"].contains(&value),
+            RETENTION_KEY => Retention::parse(value).is_some(),
             "renamer.includeFiles" | "renamer.includeFolders" | "renamer.recursive" => {
                 ["true", "false"].contains(&value)
             }
@@ -123,57 +125,8 @@ fn error(code: &str, path: &Path, detail: impl ToString) -> AppError {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| error("configurationSave", path, "parent"))?;
-    fs::create_dir_all(parent).map_err(|e| error("configurationSave", path, e))?;
-    let temporary = parent.join(format!(".configuration-{}.tmp", uuid::Uuid::new_v4()));
-    let result = (|| -> Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        if replace {
-            replace_file(&temporary, path)?;
-        } else {
-            crate::platform::rename_no_replace(&temporary, path)?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result.map_err(|e| error("configurationSave", path, e.detail))
-}
-
-#[cfg(not(windows))]
-fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
-    // Configuration updates intentionally replace this application's own file.
-    fs::rename(from, to)
-}
-
-#[cfg(windows)]
-fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
-    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
-    if unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
+    crate::platform::write_atomic(path, bytes, replace)
+        .map_err(|e| error("configurationSave", path, e.detail))
 }
 
 fn backup(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
@@ -254,7 +207,7 @@ fn read_document(
         }
     } else {
         for (key, value) in legacy {
-            if valid(group, key, value) {
+            if key != RETENTION_KEY && valid(group, key, value) {
                 values.insert(key.clone(), value.clone());
             }
         }

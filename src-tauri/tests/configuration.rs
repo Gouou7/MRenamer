@@ -16,6 +16,32 @@ fn changes(items: &[(&str, &str)]) -> BTreeMap<String, Option<String>> {
 }
 
 #[test]
+fn log_retention_defaults_to_seven_days_and_is_saved_natively() {
+    let temp = common::tempdir().unwrap();
+    let legacy = values(&[("renamer.logRetention", "off")]);
+    let mut store = Configuration::open(temp.path(), &legacy).unwrap();
+    assert_eq!(store.snapshot().settings["renamer.logRetention"], "7d");
+    assert!(store
+        .save(
+            "settings",
+            changes(&[("renamer.logRetention", "unknown")]),
+            false
+        )
+        .is_err());
+    for retention in ["1d", "7d", "30d", "3mo", "1y", "forever", "off"] {
+        store
+            .save(
+                "settings",
+                changes(&[("renamer.logRetention", retention)]),
+                false,
+            )
+            .unwrap();
+    }
+    let store = Configuration::open(temp.path(), &Values::new()).unwrap();
+    assert_eq!(store.snapshot().settings["renamer.logRetention"], "off");
+}
+
+#[test]
 fn migration_preserves_keys_and_new_files_take_precedence_after_reopening() {
     let temp = common::tempdir().unwrap();
     let legacy = values(&[

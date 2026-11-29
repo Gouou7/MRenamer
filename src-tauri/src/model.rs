@@ -31,11 +31,6 @@ impl From<std::io::Error> for AppError {
         Self::new("io", e)
     }
 }
-impl From<rusqlite::Error> for AppError {
-    fn from(e: rusqlite::Error) -> Self {
-        Self::new("database", e)
-    }
-}
 pub type Result<T> = std::result::Result<T, AppError>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -282,7 +282,7 @@ test("modal dialogs detach the native snap target until they close", async ({
   await expect(page.locator("#window-maximize")).toBeVisible();
 });
 
-test("settings modal blocks native controls and keeps variables collapsed", async ({
+test("settings modal blocks native controls and keeps variables separate", async ({
   page,
 }) => {
   await mockDesktop(page, 0);
@@ -297,7 +297,7 @@ test("settings modal blocks native controls and keeps variables collapsed", asyn
   ).toHaveCSS("font-size", "13px");
   await expect(
     settings.getByRole("button", { name: "可用变量", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
+  ).toHaveCount(0);
   await settings.screenshot({
     path: ".work/screenshots/titlebar-settings.png",
   });

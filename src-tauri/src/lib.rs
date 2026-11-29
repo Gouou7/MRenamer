@@ -2,6 +2,7 @@ pub mod configuration;
 pub mod engine;
 pub mod model;
 pub mod platform;
+pub mod rename_log;
 pub mod rules;
 pub mod storage;
 pub mod template;
@@ -12,11 +13,13 @@ mod desktop {
         configuration::{self, WINDOW_STATE_FILE},
         engine::Engine,
         model::*,
-        storage::{history_path, APP_SUBDIRECTORY},
+        rename_log::{LogStatus, RenameLog, Retention, LOG_FILE, RETENTION_KEY},
+        storage::{APP_SUBDIRECTORY, RECOVERY_FILE},
     };
     use std::{
         path::{Path, PathBuf},
         sync::{Arc, Mutex, OnceLock},
+        time::Duration,
     };
     use tauri::{Emitter, Manager};
     use tauri_plugin_window_state::{StateFlags, WindowExt};
@@ -26,6 +29,36 @@ mod desktop {
         .union(StateFlags::MAXIMIZED);
 
     struct State(Arc<Mutex<Engine>>);
+    type LogState = Arc<Mutex<RenameLog>>;
+    const LOG_STATUS_EVENT: &str = "rename-log-status";
+
+    fn emit_log_status(app: &tauri::AppHandle, log: &RenameLog) {
+        let _ = app.emit(LOG_STATUS_EVENT, log.status());
+    }
+
+    fn apply_retention(log: &mut RenameLog, settings: &configuration::Values) {
+        let retention = settings
+            .get(RETENTION_KEY)
+            .and_then(|value| Retention::parse(value));
+        log.set_retention(retention.unwrap_or_default(), chrono::Utc::now());
+    }
+
+    fn start_log_cleanup(app: tauri::AppHandle, log: LogState) {
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+                let app = app.clone();
+                let log = Arc::clone(&log);
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    if let Ok(mut log) = log.lock() {
+                        log.cleanup(chrono::Utc::now());
+                        emit_log_status(&app, &log);
+                    }
+                })
+                .await;
+            }
+        });
+    }
     struct ConfigurationState {
         directory: PathBuf,
         store: Mutex<Option<configuration::Configuration>>,
@@ -64,9 +97,11 @@ mod desktop {
     #[tauri::command]
     async fn load_configuration(
         state: tauri::State<'_, Arc<ConfigurationState>>,
+        log: tauri::State<'_, LogState>,
         legacy: configuration::Values,
     ) -> Result<configuration::Snapshot> {
         let state = Arc::clone(state.inner());
+        let log = Arc::clone(log.inner());
         tauri::async_runtime::spawn_blocking(move || {
             let mut store = state
                 .store
@@ -79,6 +114,10 @@ mod desktop {
                 )?);
             }
             let mut snapshot = store.as_ref().unwrap().snapshot();
+            let mut log = log
+                .lock()
+                .map_err(|e| AppError::new("configurationRead", e))?;
+            apply_retention(&mut log, &snapshot.settings);
             if let Some(issue) = state.window_issue.get() {
                 snapshot.issues.push(issue.clone());
             }
@@ -90,19 +129,32 @@ mod desktop {
     #[tauri::command]
     async fn save_configuration(
         state: tauri::State<'_, Arc<ConfigurationState>>,
+        log: tauri::State<'_, LogState>,
+        app: tauri::AppHandle,
         group: String,
         changes: std::collections::BTreeMap<String, Option<String>>,
         reset: bool,
     ) -> Result<crate::configuration::Values> {
         let state = Arc::clone(state.inner());
+        let log = Arc::clone(log.inner());
         tauri::async_runtime::spawn_blocking(move || {
-            state
+            let mut store = state
                 .store
                 .lock()
-                .map_err(|e| AppError::new("configurationSave", e))?
+                .map_err(|e| AppError::new("configurationSave", e))?;
+            let store = store
                 .as_mut()
-                .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?
-                .save(&group, changes, reset)
+                .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?;
+            if group != "settings" || !(reset || changes.contains_key(RETENTION_KEY)) {
+                return store.save(&group, changes, reset);
+            }
+            let mut log = log
+                .lock()
+                .map_err(|e| AppError::new("configurationSave", e))?;
+            let settings = store.save(&group, changes, reset)?;
+            apply_retention(&mut log, &settings);
+            emit_log_status(&app, &log);
+            Ok(settings)
         })
         .await
         .map_err(|e| AppError::new("configurationSave", e))?
@@ -207,19 +259,67 @@ mod desktop {
     #[tauri::command]
     async fn execute_rename(
         state: tauri::State<'_, State>,
+        log: tauri::State<'_, LogState>,
         app: tauri::AppHandle,
         plan_id: String,
     ) -> Result<HistoryEntry> {
+        let log = Arc::clone(log.inner());
         task(state.0.clone(), move |e| {
-            e.execute(&plan_id, &|p| {
+            let entry = e.execute(&plan_id, &|p| {
                 let _ = app.emit("operation-progress", p);
-            })
+            })?;
+            log_completed(&app, &log, e, &entry);
+            Ok(entry)
         })
         .await
     }
+
+    fn log_completed(
+        app: &tauri::AppHandle,
+        log: &LogState,
+        engine: &Engine,
+        entry: &HistoryEntry,
+    ) {
+        if !matches!(entry.status.as_str(), "completed" | "undone") {
+            return;
+        }
+        match log.lock() {
+            Ok(mut log) => {
+                log.record(
+                    chrono::Local::now(),
+                    entry.status == "undone",
+                    engine.journal.changes(&entry.id),
+                );
+                emit_log_status(app, &log);
+            }
+            Err(error) => {
+                let _ = app.emit(
+                    LOG_STATUS_EVENT,
+                    LogStatus {
+                        available: false,
+                        issue: Some(AppError::new("renameLogWrite", error)),
+                    },
+                );
+            }
+        }
+    }
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SessionHistory {
+        entries: Vec<HistoryEntry>,
+        recovery_issue: Option<AppError>,
+    }
+
     #[tauri::command]
-    async fn list_history(state: tauri::State<'_, State>) -> Result<Vec<HistoryEntry>> {
-        task(state.0.clone(), move |e| e.journal.history()).await
+    async fn list_history(state: tauri::State<'_, State>) -> Result<SessionHistory> {
+        task(state.0.clone(), move |e| {
+            Ok(SessionHistory {
+                entries: e.journal.history(),
+                recovery_issue: e.journal.issue().cloned(),
+            })
+        })
+        .await
     }
     #[tauri::command]
     async fn clear_history(
@@ -227,28 +327,55 @@ mod desktop {
         operation_id: Option<String>,
     ) -> Result<()> {
         task(state.0.clone(), move |e| {
-            e.journal
-                .clear_history(operation_id.as_deref())
-                .map_err(|error| {
-                    if error.code == "database" {
-                        AppError::new("historyClear", error.detail)
-                    } else {
-                        error
-                    }
-                })
+            e.journal.clear_history(operation_id.as_deref())
         })
         .await
+    }
+
+    #[tauri::command]
+    async fn get_rename_log_status(log: tauri::State<'_, LogState>) -> Result<LogStatus> {
+        let log = Arc::clone(log.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            Ok(log
+                .lock()
+                .map_err(|e| AppError::new("renameLogRead", e))?
+                .status())
+        })
+        .await
+        .map_err(|e| AppError::new("renameLogRead", e))?
+    }
+
+    #[tauri::command]
+    async fn open_rename_log(log: tauri::State<'_, LogState>, app: tauri::AppHandle) -> Result<()> {
+        let log = Arc::clone(log.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let log = log.lock().map_err(|e| AppError::new("renameLogOpen", e))?;
+            let result = if log.status().available {
+                tauri_plugin_opener::open_path(log.path(), None::<&str>)
+                    .map_err(|e| AppError::new("renameLogOpen", e))
+            } else {
+                Err(AppError::new("renameLogOpen", log.path().display()))
+            };
+            emit_log_status(&app, &log);
+            result
+        })
+        .await
+        .map_err(|e| AppError::new("renameLogOpen", e))?
     }
     #[tauri::command]
     async fn undo_rename(
         state: tauri::State<'_, State>,
+        log: tauri::State<'_, LogState>,
         app: tauri::AppHandle,
         operation_id: String,
     ) -> Result<HistoryEntry> {
+        let log = Arc::clone(log.inner());
         task(state.0.clone(), move |e| {
-            e.undo(&operation_id, &|p| {
+            let entry = e.undo(&operation_id, &|p| {
                 let _ = app.emit("operation-progress", p);
-            })
+            })?;
+            log_completed(&app, &log, e, &entry);
+            Ok(entry)
         })
         .await
     }
@@ -313,11 +440,12 @@ mod desktop {
                 }
                 app.manage(Arc::clone(&configuration));
 
-                let database = history_path(&app.path().data_dir()?);
-                std::fs::create_dir_all(database.parent().expect("history directory"))?;
-                let engine =
-                    Engine::open(&database).map_err(|e| std::io::Error::other(e.detail))?;
+                let data = app.path().local_data_dir()?.join(APP_SUBDIRECTORY);
+                let engine = Engine::open(&data.join(RECOVERY_FILE));
                 app.manage(State(Arc::new(Mutex::new(engine))));
+                let log = Arc::new(Mutex::new(RenameLog::new(data.join(LOG_FILE))));
+                app.manage(Arc::clone(&log));
+                start_log_cleanup(app.handle().clone(), log);
 
                 // Create the configured window after registering its state plugin.
                 let window = app
@@ -365,6 +493,8 @@ mod desktop {
                 execute_rename,
                 list_history,
                 clear_history,
+                get_rename_log_status,
+                open_rename_log,
                 undo_rename
             ])
             .run(tauri::generate_context!())

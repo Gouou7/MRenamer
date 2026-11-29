@@ -303,13 +303,13 @@ fn dates_are_one_snapshot_and_new_previews_get_a_new_snapshot() {
 }
 
 #[test]
-fn filesystem_preview_matches_execution_and_restart_undo() {
+fn filesystem_preview_matches_execution_and_undo() {
     let temp = common::tempdir().unwrap();
     let folder = temp.path().join("parent");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("a.txt"), "payload").unwrap();
-    let db = temp.path().join("journal.db");
-    let mut engine = Engine::open(&db).unwrap();
+    let recovery = temp.path().join("rename-recovery.jsonl");
+    let mut engine = Engine::open(&recovery);
     let entries = engine
         .scan(vec![folder.to_str().unwrap().into()], true, true, &|_| {})
         .unwrap();
@@ -324,8 +324,7 @@ fn filesystem_preview_matches_execution_and_restart_undo() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let op = engine.execute(&plan.id, &|_| {}).unwrap();
     assert_eq!(fs::read_to_string(&file.target_path).unwrap(), "payload");
-    drop(engine);
-    Engine::open(&db).unwrap().undo(&op.id, &|_| {}).unwrap();
+    engine.undo(&op.id, &|_| {}).unwrap();
     assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "payload");
 }
 
@@ -334,7 +333,7 @@ fn file_metadata_variables_are_read_without_fallback() {
     let temp = common::tempdir().unwrap();
     let file = temp.path().join("a.txt");
     fs::write(&file, "payload").unwrap();
-    let mut engine = Engine::open(&temp.path().join("journal.db")).unwrap();
+    let mut engine = Engine::open(&temp.path().join("rename-recovery.jsonl"));
     let entries = engine
         .scan(vec![file.to_str().unwrap().into()], false, false, &|_| {})
         .unwrap();
@@ -358,7 +357,7 @@ fn variable_names_keep_conflict_identity_and_rollback_checks() {
     let b = temp.path().join("b.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
-    let mut engine = Engine::open(&temp.path().join("journal.db")).unwrap();
+    let mut engine = Engine::open(&temp.path().join("rename-recovery.jsonl"));
     let entries = engine
         .scan(
             vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],

@@ -15,7 +15,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:tauri-plugin-clipboard-manager", "dep:tauri-build", "dep:windows", "dep:webview2-com", "dep:objc2-app-kit", "dep:tauri-plugin-snap-layout"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:tauri-plugin-clipboard-manager", "dep:tauri-plugin-opener", "dep:tauri-build", "dep:windows", "dep:webview2-com", "dep:objc2-app-kit", "dep:tauri-plugin-snap-layout", "dep:tokio"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
@@ -32,7 +32,8 @@ regex = "1"
 unicode-segmentation = "1"
 unicode_categories = "0.1"
 uuid = { version = "1", features = ["v4"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+tauri-plugin-opener = { version = "2", optional = true }
+tokio = { version = "1", features = ["time"], optional = true }
 file-id = "0.2"
 dunce = "1"
 tauri-plugin-window-state = { version = "2", optional = true }

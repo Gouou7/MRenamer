@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { FolderPlus, Settings2 } from "lucide-react";
+import { FolderPlus, History, Settings2 } from "lucide-react";
 import { AppDialog } from "@/components/AppDialog";
 import {
   FieldGroup,
   Field,
+  FieldDescription,
   FieldLabel,
   FieldSet,
   FieldLegend,
@@ -13,7 +14,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import type { Preferences } from "@/lib/preferences";
+import { logRetentionOptions, type Preferences } from "@/lib/preferences";
 import type { AppError } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
@@ -138,6 +139,41 @@ export function SettingsDialog({
                 )}
               </FieldGroup>
             </FieldSet>
+          </FieldGroup>
+        </FieldSet>
+        <FieldSet className="settings-section">
+          <FieldLegend variant="label">
+            <span className="flex items-center gap-2">
+              <History className="size-4" aria-hidden="true" />
+              {t("history")}
+            </span>
+          </FieldLegend>
+          <FieldGroup className="settings-section-body">
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor="settings-log-retention">
+                {t("logRetention")}
+              </FieldLabel>
+              <NativeSelect
+                id="settings-log-retention"
+                aria-describedby="log-retention-description"
+                value={preferences.logRetention}
+                onChange={(event) =>
+                  onChange({
+                    logRetention: event.target
+                      .value as Preferences["logRetention"],
+                  })
+                }
+              >
+                {logRetentionOptions.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {t(`logRetentionOptions.${value}`)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <FieldDescription id="log-retention-description">
+              {t("logRetentionDescription")}
+            </FieldDescription>
           </FieldGroup>
         </FieldSet>
       </FieldGroup>

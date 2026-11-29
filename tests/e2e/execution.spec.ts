@@ -37,12 +37,12 @@ test("execute uses the current plan once, refreshes target paths and can be undo
   await expect(page.getByTestId("rule-item")).toHaveCount(1);
   await page.getByRole("button", { name: "操作记录", exact: true }).click();
   const drawer = page.getByRole("dialog");
-  await drawer.getByRole("button", { name: "撤销", exact: true }).click();
+  await drawer.getByRole("button", { name: "撤销命名", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__undoCalls))
     .toEqual(["operation-1"]);
   await expect(
-    drawer.getByRole("button", { name: "撤销", exact: true }),
+    drawer.getByRole("button", { name: "撤销命名", exact: true }),
   ).toHaveCount(0);
   await drawer.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.locator(".status-bar")).toContainText("已恢复2项");
@@ -71,7 +71,7 @@ test("a refresh error preserves completed history and removes stale paths", asyn
   await page.getByRole("button", { name: "操作记录", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "撤销", exact: true })
+    .getByRole("button", { name: "撤销命名", exact: true })
     .click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__historyEntries[0].status))

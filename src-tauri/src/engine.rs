@@ -1,5 +1,9 @@
 use crate::template::{self, FileTimes, Template, TemplateSnapshot};
-use crate::{model::*, platform, rules, storage::Journal};
+use crate::{
+    model::*,
+    platform, rules,
+    storage::{Journal, Outcome, PathChange, StepState},
+};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
@@ -12,12 +16,12 @@ pub struct Engine {
     pub journal: Journal,
 }
 impl Engine {
-    pub fn open(database: &Path) -> Result<Self> {
-        Ok(Self {
+    pub fn open(recovery_path: &Path) -> Self {
+        Self {
             entries: HashMap::new(),
             plan: None,
-            journal: Journal::open(database)?,
-        })
+            journal: Journal::open(recovery_path),
+        }
     }
     pub fn scan(
         &mut self,
@@ -231,12 +235,10 @@ impl Engine {
         Ok(preview)
     }
     pub fn execute(&mut self, id: &str, progress: &dyn Fn(Progress)) -> Result<HistoryEntry> {
-        if self
-            .journal
-            .history()?
-            .iter()
-            .any(|h| matches!(h.status.as_str(), "running" | "undoing" | "recoveryNeeded"))
-        {
+        if let Some(issue) = self.journal.issue() {
+            return Err(issue.clone());
+        }
+        if self.journal.has_active() {
             return Err(AppError::new("recoveryRequired", ""));
         }
         let plan = self
@@ -279,10 +281,14 @@ impl Engine {
             return Err(AppError::new("conflicts", ""));
         }
         let op = Uuid::new_v4().to_string();
-        self.journal.create(&op, plan.preview.changes)?;
+        let mut changes = Vec::with_capacity(plan.preview.changes);
         let mut groups: BTreeMap<PathBuf, Vec<&PreviewRow>> = BTreeMap::new();
         for row in &plan.preview.rows {
             if row.selected && row.original_name != row.new_name && row.error.is_none() {
+                changes.push(PathChange {
+                    from: row.original_path.clone(),
+                    to: row.target_path.clone(),
+                });
                 groups
                     .entry(
                         Path::new(&row.original_path)
@@ -296,8 +302,9 @@ impl Engine {
         }
         let mut groups = groups.into_iter().collect::<Vec<_>>();
         groups.sort_by_key(|(p, _)| std::cmp::Reverse(p.components().count()));
-        let mut seq = 0i64;
-        let result = (|| -> Result<()> {
+        self.journal.create(&op, changes)?;
+        let mut seq = 0;
+        let result = (|| -> Result<HistoryEntry> {
             for (parent, rows) in groups {
                 let mut staged = Vec::new();
                 for row in rows {
@@ -311,82 +318,53 @@ impl Engine {
                         .as_ref()
                         .unwrap()
                         .identity;
-                    self.move_step(
-                        &op,
-                        &mut seq,
-                        Path::new(&row.original_path),
-                        &temp,
-                        expected,
-                    )?;
+                    self.move_step(&mut seq, Path::new(&row.original_path), &temp, expected)?;
                     staged.push((temp, parent.join(&row.new_name), expected.clone()));
                 }
                 for (from, to, identity) in staged {
-                    self.move_step(&op, &mut seq, &from, &to, &identity)?;
+                    self.move_step(&mut seq, &from, &to, &identity)?;
                     progress(Progress {
                         phase: "execute".into(),
-                        done: (seq as usize) / 2,
+                        done: seq / 2,
                         total: plan.preview.changes,
                     });
                 }
             }
-            self.journal.status(&op, "completed", "")?;
-            Ok(())
+            self.journal.finish(Outcome::Completed, "")
         })();
-        if let Err(error) = result {
-            match self.restore(&op, progress) {
-                Ok(()) => self.journal.status(&op, "rolledBack", &error.detail)?,
-                Err(rollback) => self.journal.status(
-                    &op,
-                    "recoveryNeeded",
-                    &format!("{}\n{}", error.detail, rollback.detail),
-                )?,
+        match result {
+            Ok(entry) => Ok(entry),
+            Err(error) => {
+                let rollback = self
+                    .restore(progress)
+                    .and_then(|()| self.journal.finish(Outcome::RolledBack, &error.detail));
+                if let Err(rollback) = rollback {
+                    let detail = format!("{}\n{}", error.detail, rollback.detail);
+                    self.journal.mark_recovery_needed(&detail);
+                    return Err(AppError::new("recoveryRequired", detail));
+                }
+                Err(AppError::new("rolledBack", error.detail))
             }
-            return Err(AppError::new(
-                if self
-                    .journal
-                    .history()?
-                    .iter()
-                    .any(|h| h.id == op && h.status == "recoveryNeeded")
-                {
-                    "recoveryRequired"
-                } else {
-                    "rolledBack"
-                },
-                error.detail,
-            ));
         }
-        Ok(self
-            .journal
-            .history()?
-            .into_iter()
-            .find(|h| h.id == op)
-            .unwrap())
     }
-    fn move_step(
-        &self,
-        op: &str,
-        seq: &mut i64,
-        from: &Path,
-        to: &Path,
-        identity: &str,
-    ) -> Result<()> {
+    fn move_step(&mut self, seq: &mut usize, from: &Path, to: &Path, identity: &str) -> Result<()> {
         if fingerprint(from)?.identity != identity {
             return Err(AppError::new("stalePlan", from.display()));
         }
-        self.journal.prepare(
-            op,
-            *seq,
-            from.to_str().unwrap(),
-            to.to_str().unwrap(),
-            identity,
-        )?;
+        self.journal
+            .prepare(from.to_str().unwrap(), to.to_str().unwrap(), identity)?;
         platform::rename_no_replace(from, to)?;
-        self.journal.step_state(op, *seq, "applied")?;
+        self.journal.applied(*seq)?;
         *seq += 1;
         Ok(())
     }
-    fn restore(&self, id: &str, progress: &dyn Fn(Progress)) -> Result<()> {
-        let steps = self.journal.steps(id)?;
+    fn restore(&mut self, progress: &dyn Fn(Progress)) -> Result<()> {
+        let steps = self
+            .journal
+            .active_steps()
+            .rev()
+            .map(|(seq, step)| (seq, step.clone()))
+            .collect::<Vec<_>>();
         // Simulate the reverse directory moves first so a conflict blocks undo
         // before any object is touched, even when children currently live under renamed parents.
         let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -405,8 +383,8 @@ impl Engine {
             }
             Some(value)
         };
-        for s in &steps {
-            if s.state == "undone" {
+        for (_, s) in &steps {
+            if s.state == StepState::Restored {
                 continue;
             }
             let a = virtual_path(Path::new(&s.from), &moves);
@@ -430,14 +408,15 @@ impl Engine {
                 return Err(AppError::new("undoConflict", &s.to));
             }
         }
-        for (i, s) in steps.iter().enumerate() {
-            if s.state == "undone" {
+        for (i, (seq, s)) in steps.iter().enumerate() {
+            if s.state == StepState::Restored {
                 continue;
             }
             let source = Path::new(&s.from);
             let target = Path::new(&s.to);
             let from_identity = fingerprint(source).ok().map(|f| f.identity);
             let to_identity = fingerprint(target).ok().map(|f| f.identity);
+            self.journal.restore_intent(*seq)?;
             if to_identity.as_deref() == Some(s.identity.as_str()) {
                 if std::fs::symlink_metadata(source).is_ok() {
                     return Err(AppError::new("undoConflict", source.display()));
@@ -446,7 +425,7 @@ impl Engine {
             } else if from_identity.as_deref() != Some(s.identity.as_str()) {
                 return Err(AppError::new("undoConflict", target.display()));
             }
-            self.journal.step_state(id, s.seq, "undone")?;
+            self.journal.restored(*seq)?;
             progress(Progress {
                 phase: "undo".into(),
                 done: i + 1,
@@ -457,31 +436,19 @@ impl Engine {
     }
     pub fn undo(&mut self, id: &str, progress: &dyn Fn(Progress)) -> Result<HistoryEntry> {
         self.plan = None;
-        let history = self.journal.history()?;
-        let latest = history
-            .iter()
-            .find(|h| {
-                matches!(
-                    h.status.as_str(),
-                    "completed" | "recoveryNeeded" | "undoing" | "running"
-                )
-            })
-            .ok_or_else(|| AppError::new("nothingToUndo", ""))?;
-        if latest.id != id {
-            return Err(AppError::new("undoOrder", ""));
+        self.journal.start_undo(id)?;
+        let outcome = if self.journal.undo_in_progress() {
+            Outcome::Undone
+        } else {
+            Outcome::RolledBack
+        };
+        let result = self
+            .restore(progress)
+            .and_then(|()| self.journal.finish(outcome, ""));
+        if let Err(error) = &result {
+            self.journal.mark_recovery_needed(&error.detail);
         }
-        self.journal.status(id, "undoing", "")?;
-        if let Err(e) = self.restore(id, progress) {
-            self.journal.status(id, "recoveryNeeded", &e.detail)?;
-            return Err(e);
-        }
-        self.journal.status(id, "undone", "")?;
-        Ok(self
-            .journal
-            .history()?
-            .into_iter()
-            .find(|h| h.id == id)
-            .unwrap())
+        result
     }
 }
 

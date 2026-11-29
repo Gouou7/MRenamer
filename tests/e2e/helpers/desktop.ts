@@ -41,6 +41,8 @@ export async function mockDesktop(
       win.__settingsOpenCalls = 0;
       win.__scanCalls = [];
       win.__historyEntries = [];
+      win.__renameLogStatus = { available: false, issue: null };
+      win.__openLogCalls = 0;
       win.__undoCalls = [];
       win.__executeCalls = [];
       win.__clearHistoryCalls = [];
@@ -67,6 +69,17 @@ export async function mockDesktop(
         );
       };
       win.__emitWindowEvent = emitWindowEvent;
+      const setLogAvailable = (available: boolean) => {
+        win.__renameLogStatus = { available, issue: null };
+        void emitWindowEvent("rename-log-status", win.__renameLogStatus);
+      };
+      const recordRename = () => {
+        const data = JSON.parse(
+          localStorage.getItem("__mockNativeConfiguration") ?? "{}",
+        );
+        if (data.settings?.["renamer.logRetention"] !== "off")
+          setLogAvailable(true);
+      };
       win.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
       win.__TAURI_INTERNALS__ = {
         metadata: {
@@ -131,6 +144,7 @@ export async function mockDesktop(
                     "renamer.includeFiles": "true",
                     "renamer.includeFolders": "true",
                     "renamer.recursive": "false",
+                    "renamer.logRetention": "7d",
                   }
                 : {}
               : data[args.group];
@@ -143,6 +157,11 @@ export async function mockDesktop(
               "__mockNativeConfiguration",
               JSON.stringify(data),
             );
+            if (
+              args.group === "settings" &&
+              values["renamer.logRetention"] === "off"
+            )
+              setLogAvailable(false);
             return values;
           }
           if (
@@ -186,7 +205,17 @@ export async function mockDesktop(
             if (win.__accentUnavailable) throw new Error("Color unavailable");
             return win.__accentColor;
           }
-          if (command === "list_history") return win.__historyEntries;
+          if (command === "list_history")
+            return {
+              entries: win.__historyEntries,
+              recoveryIssue: win.__recoveryIssue ?? null,
+            };
+          if (command === "get_rename_log_status") return win.__renameLogStatus;
+          if (command === "open_rename_log") {
+            win.__openLogCalls++;
+            if (win.__openLogError) throw win.__openLogError;
+            return null;
+          }
           if (command === "clear_history") {
             win.__clearHistoryCalls.push(args.operationId);
             if (win.__clearHistoryDelay)
@@ -210,6 +239,7 @@ export async function mockDesktop(
             );
             operation.status = "undone";
             entries = originals.get(args.operationId) ?? entries;
+            recordRename();
             return operation;
           }
           if (command === "execute_rename") {
@@ -248,6 +278,7 @@ export async function mockDesktop(
             }));
             win.__historyEntries.unshift(operation);
             win.__executed = true;
+            recordRename();
             return operation;
           }
           if (command === "plugin:event|listen") {

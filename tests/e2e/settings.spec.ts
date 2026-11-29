@@ -149,7 +149,7 @@ for (const language of ["zh-CN", "en"]) {
       const selectRows = dialog
         .locator('[data-slot="field"]')
         .filter({ has: page.getByRole("combobox") });
-      await expect(selectRows).toHaveCount(2);
+      await expect(selectRows).toHaveCount(3);
       for (const row of await selectRows.all()) {
         const select = row.getByRole("combobox");
         await expect(select).toHaveCSS("font-size", "12px");

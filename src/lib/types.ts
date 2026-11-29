@@ -100,6 +100,8 @@ export type HistoryEntry = {
   detail: string;
   pendingPaths: string[];
 };
+
+export type RenameLogStatus = { available: boolean; issue: AppError | null };
 export type Progress = { phase: string; done: number; total: number };
 export const ruleTypes: RuleType[] = [
   "add",
