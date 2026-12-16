@@ -4,6 +4,7 @@ import { Check, History, LoaderCircle } from "lucide-react";
 import { appVersion } from "@/lib/version";
 import appLogo from "../../assets/design/MRenamer Freeform.png";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { AppDialog } from "@/components/AppDialog";
 import { WindowTitlebar } from "@/components/WindowTitlebar";
 import {
@@ -173,17 +174,26 @@ export function AppToolbar(props: Props) {
         onOpenChange={setAboutOpen}
         title={t("aboutApp")}
         description={t("aboutDescription")}
+        hideDescription
+        size="sm"
         finalFocus={() =>
           document.querySelector<HTMLButtonElement>("[data-about-entry]")
         }
       >
-        <img
-          src={appLogo}
-          alt=""
-          draggable={false}
-          className="h-auto w-48 max-w-full"
-        />
-        <p>{t("version", { version: appVersion })}</p>
+        <div className="flex flex-col items-center gap-3 py-2">
+          <img
+            src={appLogo}
+            alt=""
+            draggable={false}
+            className="h-auto w-40 max-w-full"
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("aboutDescription")}
+          </p>
+          <Badge variant="secondary" className="px-2.5 text-[11px]">
+            {t("version", { version: appVersion })}
+          </Badge>
+        </div>
       </AppDialog>
     </>
   );

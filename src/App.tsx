@@ -19,10 +19,13 @@ import {
   FileText,
   Check,
   LoaderCircle,
+  Minus,
   Trash2,
+  TriangleAlert,
   Undo2,
   X,
 } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -808,7 +811,7 @@ export default function App() {
                 <div className="flex shrink-0 items-center gap-2">
                   {logStatus.available && (
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       size="compact"
                       onClick={() => {
                         setError((previous) =>
@@ -822,7 +825,7 @@ export default function App() {
                     </Button>
                   )}
                   <Button
-                    variant="secondary"
+                    variant="outline"
                     size="compact"
                     disabled={busy || !history.some(canClearHistory)}
                     onClick={() => void clearHistory(null)}
@@ -834,7 +837,7 @@ export default function App() {
                     render={
                       <Button
                         variant="secondary"
-                        size="icon-compact"
+                        size="icon-xs"
                         aria-label={t("close")}
                         title={t("close")}
                       />
@@ -870,21 +873,34 @@ export default function App() {
                   {history.map((entry) => {
                     const created = new Date(entry.created * 1000);
                     const deletable = canClearHistory(entry);
+                    const isRecovery = entry.status === "recoveryNeeded";
+                    const isCompleted = entry.status === "completed";
                     return (
-                      <article className="history-item" key={entry.id}>
+                      <article
+                        className={cn(
+                          "history-item",
+                          isRecovery && "is-recovery",
+                        )}
+                        key={entry.id}
+                      >
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                             <Badge
                               variant={
-                                entry.status === "recoveryNeeded"
+                                isRecovery
                                   ? "destructive"
-                                  : "secondary"
+                                  : isCompleted
+                                    ? "completed"
+                                    : "muted"
                               }
                             >
+                              {isRecovery ? (
+                                <TriangleAlert data-icon="inline-start" />
+                              ) : !isCompleted ? (
+                                <Minus data-icon="inline-start" />
+                              ) : null}
                               {t(
-                                entry.status === "completed"
-                                  ? "historyCompleted"
-                                  : entry.status,
+                                isCompleted ? "historyCompleted" : entry.status,
                               )}
                             </Badge>
                             <span className="whitespace-nowrap text-muted-foreground tabular-nums">
@@ -932,7 +948,7 @@ export default function App() {
                           </details>
                         )}
                         {!!entry.pendingPaths?.length && (
-                          <details open>
+                          <details open className="history-pending-box">
                             <summary>{t("pendingObjects")}</summary>
                             <ul>
                               {entry.pendingPaths.map((path) => (

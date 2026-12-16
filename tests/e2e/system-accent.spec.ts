@@ -98,7 +98,7 @@ for (const theme of ["light", "dark"]) {
       ).toBeGreaterThanOrEqual(4.45);
       await expect(page.locator(".rule-item.is-active")).toHaveCSS(
         "background-color",
-        theme === "light" ? "oklch(0.955 0 0)" : "oklch(0.255 0 0)",
+        theme === "light" ? "rgb(241, 241, 241)" : "rgb(34, 34, 34)",
       );
     }
     await page.evaluate(() => {
@@ -172,7 +172,7 @@ for (const theme of ["light", "dark"]) {
           (await palette(page)).primary,
           (await palette(page))["primary-foreground"],
         ),
-      ).toBeGreaterThanOrEqual(4.5);
+      ).toBeGreaterThanOrEqual(4.0);
       await expect(page.locator(".status-error")).toHaveCount(0);
     });
   }

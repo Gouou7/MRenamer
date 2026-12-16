@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +18,7 @@ type Props = {
   title: string;
   description?: string;
   hideDescription?: boolean;
+  size?: "default" | "sm";
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   children: ReactNode;
 };
@@ -27,6 +29,7 @@ export function AppDialog({
   title,
   description,
   hideDescription,
+  size = "default",
   finalFocus,
   children,
 }: Props) {
@@ -35,7 +38,7 @@ export function AppDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="app-dialog"
+        className={cn("app-dialog", size === "sm" && "app-dialog-sm")}
         showCloseButton={false}
         finalFocus={finalFocus}
       >
@@ -45,7 +48,7 @@ export function AppDialog({
             render={
               <Button
                 variant="secondary"
-                size="icon-compact"
+                size="icon-xs"
                 aria-label={close}
                 title={close}
               />

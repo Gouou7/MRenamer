@@ -150,6 +150,7 @@ function DraggableFileRow({
       }}
       data-row-id={row.original.id}
       data-selected={selected}
+      data-error={row.original.error ? "true" : undefined}
       data-dragging={isDragging || undefined}
       style={{ height: rowHeight, transform: `translateY(${start}px)` }}
     >
@@ -319,7 +320,11 @@ export function FileTable({
         cell: ({ row }) => (
           <span
             className={
-              row.original.status === "changed" ? "changed-name" : undefined
+              row.original.error
+                ? "conflict-name"
+                : row.original.status === "changed"
+                  ? "changed-name"
+                  : undefined
             }
           >
             {row.original.newName}
@@ -340,7 +345,13 @@ export function FileTable({
               : Minus;
           return (
             <Badge
-              variant={r.error ? "destructive" : "secondary"}
+              variant={
+                r.error
+                  ? "destructive"
+                  : r.status === "changed"
+                    ? "success"
+                    : "muted"
+              }
               title={
                 r.error
                   ? t(`errors.${r.error}`, {

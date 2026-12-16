@@ -66,9 +66,9 @@ for (const scenario of [
     }
     await expect(page.locator(".header-actions button")).toHaveCount(2);
     await expect(page.locator(".app-header")).toHaveCSS("height", "34px");
-    await expect(page.locator(".status-bar")).toHaveCSS("height", "26px");
+    await expect(page.locator(".status-bar")).toHaveCSS("height", "28px");
     for (const button of await page.locator(".header-actions button").all()) {
-      await expect(button).toHaveCSS("height", "20px");
+      await expect(button).toHaveCSS("height", "24px");
     }
     const history = page.locator(".header-actions").getByRole("button", {
       name: chinese ? "操作记录" : "History",
@@ -78,7 +78,7 @@ for (const scenario of [
     await expect(history.locator("svg")).toHaveCount(1);
     await expect(history).toHaveCSS(
       "background-color",
-      scenario.theme === "light" ? "oklch(0.95 0 0)" : "oklch(0.27 0 0)",
+      scenario.theme === "light" ? "rgb(239, 239, 239)" : "rgb(38, 38, 38)",
     );
     const execute = page.locator(".header-actions button").first();
     await expect(execute).toHaveAttribute(

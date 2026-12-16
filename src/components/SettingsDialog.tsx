@@ -17,6 +17,7 @@ import {
 import { logRetentionOptions, type Preferences } from "@/lib/preferences";
 import type { AppError } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
 
 type Props = {
   open: boolean;
@@ -57,8 +58,11 @@ export function SettingsDialog({
       <FieldGroup className="settings-content">
         <FieldSet className="settings-section">
           <FieldLegend variant="label">
-            <span className="flex items-center gap-2">
-              <Settings2 className="size-4" aria-hidden="true" />
+            <span className="flex items-center gap-1.5">
+              <Settings2
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
               {t("general")}
             </span>
           </FieldLegend>
@@ -105,10 +109,14 @@ export function SettingsDialog({
             </Field>
           </FieldGroup>
         </FieldSet>
+        <Separator />
         <FieldSet className="settings-section">
           <FieldLegend variant="label">
-            <span className="flex items-center gap-2">
-              <FolderPlus className="size-4" aria-hidden="true" />
+            <span className="flex items-center gap-1.5">
+              <FolderPlus
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
               {t("addPreferences")}
             </span>
           </FieldLegend>
@@ -141,10 +149,14 @@ export function SettingsDialog({
             </FieldSet>
           </FieldGroup>
         </FieldSet>
+        <Separator />
         <FieldSet className="settings-section">
           <FieldLegend variant="label">
-            <span className="flex items-center gap-2">
-              <History className="size-4" aria-hidden="true" />
+            <span className="flex items-center gap-1.5">
+              <History
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
               {t("history")}
             </span>
           </FieldLegend>

@@ -58,7 +58,7 @@ export function StatusBar(props: Props) {
           <span>
             {t("changes")} <b>{props.changes}</b>
           </span>
-          <span>
+          <span className={cn(props.conflicts > 0 && "status-count-error")}>
             {t("conflicts")} <b>{props.conflicts}</b>
           </span>
         </div>
@@ -77,10 +77,19 @@ export function StatusBar(props: Props) {
               (props.busy || props.pending) &&
                 !props.error &&
                 !props.recovery &&
-                "animate-spin",
+                "animate-spin text-primary",
             )}
           />
-          <span className="status-text" title={text}>
+          <span
+            className={cn(
+              "status-text",
+              props.busy &&
+                !props.error &&
+                !props.recovery &&
+                "text-foreground",
+            )}
+            title={text}
+          >
             {text}
           </span>
           {props.busy && !!props.progress?.total && (
