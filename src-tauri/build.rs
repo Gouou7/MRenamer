@@ -5,6 +5,10 @@ fn main() {
         let manifest = tauri_build::AppManifest::new().commands(&[
             "load_configuration",
             "save_configuration",
+            "list_presets",
+            "load_preset",
+            "save_preset",
+            "delete_preset",
             "system_accent_color",
             "list_variables",
             "scan_entries",

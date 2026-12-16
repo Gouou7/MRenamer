@@ -171,7 +171,15 @@ export function PresetsDialog({
     >
       {error && (
         <Alert variant="destructive">
-          <AlertDescription>{translateError(error)}</AlertDescription>
+          <AlertDescription>
+            <p>{translateError(error)}</p>
+            {error.detail && error.code !== "invalidRule" && (
+              <details className="mt-1 text-[11px]">
+                <summary className="cursor-pointer">{t("showDetails")}</summary>
+                <pre className="notification-details mt-1">{error.detail}</pre>
+              </details>
+            )}
+          </AlertDescription>
         </Alert>
       )}
       <section

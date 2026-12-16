@@ -6,6 +6,10 @@
   "permissions": [
     "allow-load-configuration",
     "allow-save-configuration",
+    "allow-list-presets",
+    "allow-load-preset",
+    "allow-save-preset",
+    "allow-delete-preset",
     "allow-system-accent-color",
     "allow-list-variables",
     "allow-scan-entries",
