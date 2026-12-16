@@ -103,6 +103,30 @@ export type HistoryEntry = {
 
 export type RenameLogStatus = { available: boolean; issue: AppError | null };
 export type Progress = { phase: string; done: number; total: number };
+export type PresetRule = {
+  enabled: boolean;
+  scope: string;
+  config: RuleConfig;
+};
+export type PresetSummary = {
+  name: string;
+  ruleCount: number;
+  ruleTypes: RuleType[];
+  updatedAt: number;
+};
+export type PresetDetail = {
+  name: string;
+  updatedAt: number;
+  rules: RenameRule[];
+};
+export type PresetIssue = {
+  fileName: string;
+  error: AppError;
+};
+export type PresetList = {
+  entries: PresetSummary[];
+  issues: PresetIssue[];
+};
 export const ruleTypes: RuleType[] = [
   "add",
   "replace",

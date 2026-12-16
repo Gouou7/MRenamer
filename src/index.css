@@ -950,6 +950,22 @@
   color: var(--muted-foreground);
   font-size: 11px;
 }
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+}
+.preset-step {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
 @media (max-width: 1099px) {
   .preview-label {
     display: none;

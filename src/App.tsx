@@ -17,9 +17,11 @@ import {
   CaseSensitive,
   FolderOpen,
   FileText,
+  Bookmark,
   Check,
   LoaderCircle,
   Minus,
+  Save,
   Trash2,
   TriangleAlert,
   Undo2,
@@ -52,6 +54,7 @@ import {
   DrawerClose,
 } from "@/components/ui/drawer";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { PresetsDialog } from "@/components/PresetsDialog";
 import { VariablesReference } from "@/components/VariablesReference";
 import { StatusBar } from "@/components/StatusBar";
 import { RuleEditor } from "@/components/RuleEditor";
@@ -117,8 +120,9 @@ export default function App() {
     issue: null,
   });
   const [overlay, setOverlay] = useState<
-    "history" | "settings" | "variables" | null
+    "history" | "settings" | "variables" | "presets" | null
   >(null);
+  const [presetFocusSave, setPresetFocusSave] = useState(false);
   const historyOpen = overlay === "history";
   const revision = useRef(0);
   const nextPreview = useRef<(() => Promise<void>) | null>(null);
@@ -592,6 +596,34 @@ export default function App() {
                       <div className="panel-heading">
                         <h2>{t("sequence")}</h2>
                         <Badge variant="secondary">{rules.length}</Badge>
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                          <Button
+                            variant="secondary"
+                            size="icon-xs"
+                            disabled={busy || !rules.length}
+                            aria-label={t("savePreset")}
+                            title={t("savePreset")}
+                            onClick={() => {
+                              setPresetFocusSave(true);
+                              setOverlay("presets");
+                            }}
+                          >
+                            <Save />
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="compact"
+                            disabled={busy}
+                            data-presets-entry
+                            onClick={() => {
+                              setPresetFocusSave(false);
+                              setOverlay("presets");
+                            }}
+                          >
+                            <Bookmark data-icon="inline-start" />
+                            {t("presets")}
+                          </Button>
+                        </div>
                       </div>
                       {!!rules.length && (
                         <p className="sequence-hint">{t("rulesHint")}</p>
@@ -764,6 +796,25 @@ export default function App() {
             );
             updatePreferences(patch);
           }}
+        />
+        <PresetsDialog
+          open={overlay === "presets"}
+          focusSave={presetFocusSave}
+          onOpenChange={(open) => !open && setOverlay(null)}
+          rules={rules}
+          disabled={busy}
+          onApply={(loaded, mode, name) => {
+            if (mode === "append") {
+              setRules((prev) => [...prev, ...loaded]);
+              setActive(loaded[0]?.id ?? null);
+              setMessage(t("presetAppendedMessage", { name }));
+            } else {
+              setRules(loaded);
+              setActive(loaded[0]?.id ?? null);
+              setMessage(t("presetLoadedMessage", { name }));
+            }
+          }}
+          onSaved={(name) => setMessage(t("presetSavedMessage", { name }))}
         />
         <AppDialog
           open={overlay === "variables"}

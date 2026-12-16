@@ -24,6 +24,7 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 | `src-tauri/src/storage.rs`       | 会话历史和中断恢复记录                     |
 | `src-tauri/src/rename_log.rs`    | 重命名文本日志和保存期限                   |
 | `src-tauri/src/configuration.rs` | 设置与布局校验、配置迁移及原子保存         |
+| `src-tauri/src/presets.rs`       | 执行操作预设的校验、原子保存、读取与删除   |
 | `src-tauri/src/lib.rs`           | Tauri命令、插件和应用初始化                |
 | `src-tauri/tests`、`tests/e2e`   | 临时目录集成测试、浏览器交互测试           |
 | `scripts/toolchain.mjs`          | 定位本机Rust工具链并启动项目命令           |

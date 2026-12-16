@@ -2,6 +2,7 @@ pub mod configuration;
 pub mod engine;
 pub mod model;
 pub mod platform;
+pub mod presets;
 pub mod rename_log;
 pub mod rules;
 pub mod storage;
@@ -158,6 +159,51 @@ mod desktop {
         })
         .await
         .map_err(|e| AppError::new("configurationSave", e))?
+    }
+    #[tauri::command]
+    async fn list_presets(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
+    ) -> Result<crate::presets::PresetList> {
+        let directory = state.directory.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::presets::list_presets(&directory))
+            .await
+            .map_err(|e| AppError::new("presetRead", e))?
+    }
+    #[tauri::command]
+    async fn load_preset(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
+        name: String,
+    ) -> Result<crate::presets::PresetDetail> {
+        let directory = state.directory.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::presets::load_preset(&directory, &name))
+            .await
+            .map_err(|e| AppError::new("presetRead", e))?
+    }
+    #[tauri::command]
+    async fn save_preset(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
+        name: String,
+        rules: Vec<crate::presets::PresetRule>,
+        overwrite: bool,
+    ) -> Result<crate::presets::PresetSummary> {
+        let directory = state.directory.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::presets::save_preset(&directory, &name, rules, overwrite)
+        })
+        .await
+        .map_err(|e| AppError::new("presetSave", e))?
+    }
+    #[tauri::command]
+    async fn delete_preset(
+        state: tauri::State<'_, Arc<ConfigurationState>>,
+        name: String,
+    ) -> Result<()> {
+        let directory = state.directory.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::presets::delete_preset(&directory, &name)
+        })
+        .await
+        .map_err(|e| AppError::new("presetDelete", e))?
     }
     #[tauri::command]
     fn list_variables() -> Vec<crate::template::VariableDefinition> {
@@ -485,6 +531,10 @@ mod desktop {
             .invoke_handler(tauri::generate_handler![
                 load_configuration,
                 save_configuration,
+                list_presets,
+                load_preset,
+                save_preset,
+                delete_preset,
                 system_accent_color,
                 list_variables,
                 scan_entries,
