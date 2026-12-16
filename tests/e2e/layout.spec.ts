@@ -88,7 +88,7 @@ for (const scenario of [
     await expect(execute.locator("svg")).toHaveClass(/lucide-check/);
     await expect(page.locator(".library-panel .panel-caption")).toHaveCount(0);
     for (const option of await page.locator(".library-item").all()) {
-      await expect(option).toHaveCSS("height", "32px");
+      await expect(option).toHaveCSS("height", "38px");
       const text = await option.locator("strong").evaluate((element) => ({
         width: element.clientWidth,
         height: element.clientHeight,

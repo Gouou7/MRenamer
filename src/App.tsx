@@ -552,7 +552,7 @@ export default function App() {
                 >
                   <ResizablePanel
                     id="library"
-                    defaultSize={200}
+                    defaultSize={224}
                     minSize={180}
                     maxSize={260}
                     groupResizeBehavior="preserve-pixel-size"
