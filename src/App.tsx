@@ -381,17 +381,29 @@ export default function App() {
     setError(null);
     setMessage("");
     try {
-      const operation = await invoke<HistoryEntry>("execute_rename", {
+      const { operation, paths } = await invoke<{
+        operation: HistoryEntry;
+        paths: string[];
+      }>("execute_rename", {
         planId: snapshot.id,
       });
-      setMessage(t("completed", { count: operation.count }));
+      if (operation.count < snapshot.changes) {
+        report({
+          code: "partialRename",
+          detail: operation.detail,
+          params: {
+            renamed: String(operation.count),
+            failed: String(snapshot.changes - operation.count),
+          },
+        });
+      } else {
+        setMessage(t("completed", { count: operation.count }));
+      }
       setEntries([]);
       setSelected(new Set());
       try {
         const fresh = await invoke<FileEntry[]>("scan_entries", {
-          paths: snapshot.rows
-            .filter((row) => !row.error)
-            .map((row) => row.targetPath),
+          paths,
           contents: false,
           recursive: false,
         });

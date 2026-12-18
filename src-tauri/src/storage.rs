@@ -20,7 +20,17 @@ pub struct Step {
     pub from: String,
     pub to: String,
     pub identity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target_identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exchanged_identity: Option<String>,
     pub state: StepState,
+}
+
+impl Step {
+    pub(crate) fn target_identity(&self) -> &str {
+        self.target_identity.as_deref().unwrap_or(&self.identity)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +64,8 @@ impl Outcome {
 struct Operation {
     entry: HistoryEntry,
     undo: bool,
+    #[serde(default)]
+    direct: bool,
     changes: Vec<PathChange>,
     steps: Vec<Step>,
 }
@@ -61,13 +73,32 @@ struct Operation {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "camelCase")]
 enum Record {
-    Begin { operation: Operation },
-    Prepare { step: Step },
-    Applied { seq: usize },
-    RestoreIntent { seq: usize },
-    Restored { seq: usize },
-    RecoveryNeeded { detail: String },
-    Finish { outcome: Outcome },
+    Begin {
+        operation: Operation,
+    },
+    Prepare {
+        step: Step,
+    },
+    Applied {
+        seq: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_identity: Option<String>,
+    },
+    Skipped {
+        seq: usize,
+    },
+    RestoreIntent {
+        seq: usize,
+    },
+    Restored {
+        seq: usize,
+    },
+    RecoveryNeeded {
+        detail: String,
+    },
+    Finish {
+        outcome: Outcome,
+    },
 }
 
 pub struct Journal {
@@ -219,6 +250,7 @@ impl Journal {
                 pending_paths: Vec::new(),
             },
             undo: false,
+            direct: true,
             changes,
             steps: Vec::new(),
         })
@@ -292,18 +324,45 @@ impl Journal {
     }
 
     pub fn prepare(&mut self, from: &str, to: &str, identity: &str) -> Result<()> {
+        self.prepare_move(from, to, identity, None)
+    }
+
+    pub(crate) fn prepare_move(
+        &mut self,
+        from: &str,
+        to: &str,
+        identity: &str,
+        exchanged_identity: Option<&str>,
+    ) -> Result<()> {
         self.record(Record::Prepare {
             step: Step {
                 from: from.into(),
                 to: to.into(),
                 identity: identity.into(),
+                target_identity: None,
+                exchanged_identity: exchanged_identity.map(str::to_owned),
                 state: StepState::Pending,
             },
         })
     }
 
     pub fn applied(&mut self, seq: usize) -> Result<()> {
-        self.record(Record::Applied { seq })
+        self.applied_move(seq, None)
+    }
+
+    pub(crate) fn applied_move(
+        &mut self,
+        seq: usize,
+        target_identity: Option<String>,
+    ) -> Result<()> {
+        self.record(Record::Applied {
+            seq,
+            target_identity,
+        })
+    }
+
+    pub(crate) fn skipped(&mut self, seq: usize) -> Result<()> {
+        self.record(Record::Skipped { seq })
     }
 
     pub fn restore_intent(&mut self, seq: usize) -> Result<()> {
@@ -329,6 +388,15 @@ impl Journal {
     }
 
     pub fn finish(&mut self, outcome: Outcome, detail: &str) -> Result<HistoryEntry> {
+        self.finish_with_changes(outcome, detail, None)
+    }
+
+    pub(crate) fn finish_with_changes(
+        &mut self,
+        outcome: Outcome,
+        detail: &str,
+        changes: Option<Vec<PathChange>>,
+    ) -> Result<HistoryEntry> {
         if !self
             .active
             .as_ref()
@@ -340,7 +408,15 @@ impl Journal {
         let mut operation = self.active.take().unwrap();
         operation.entry.status = outcome.status().into();
         operation.entry.detail = detail.into();
-        if !matches!(outcome, Outcome::Completed) {
+        if let Some(changes) = changes {
+            operation.entry.count = changes.len();
+            operation.changes = changes;
+        }
+        if matches!(outcome, Outcome::Completed) {
+            operation
+                .steps
+                .retain(|step| step.state == StepState::Applied);
+        } else {
             operation.steps.clear();
         }
         let entry = operation.entry.clone();
@@ -423,11 +499,27 @@ fn valid_step(step: &Step) -> bool {
         && from.parent() == to.parent()
         && from != to
         && !step.identity.is_empty()
+        && step
+            .target_identity
+            .as_ref()
+            .is_none_or(|identity| !identity.is_empty() && step.exchanged_identity.is_none())
+        && step
+            .exchanged_identity
+            .as_ref()
+            .is_none_or(|identity| !identity.is_empty() && *identity != step.identity)
 }
 
 impl Operation {
     fn can_finish(&self, outcome: Outcome) -> bool {
         match outcome {
+            Outcome::Completed if self.direct => {
+                !self.undo
+                    && self.steps.iter().any(|s| s.state == StepState::Applied)
+                    && self
+                        .steps
+                        .iter()
+                        .all(|s| matches!(s.state, StepState::Applied | StepState::Restored))
+            }
             Outcome::Completed => {
                 !self.undo
                     && self.steps.len() / 2 == self.changes.len()
@@ -449,16 +541,31 @@ impl Operation {
                 !self.undo
                     && self.entry.status == "running"
                     && valid_step(step)
+                    && (self.direct || step.exchanged_identity.is_none())
+                    && step.target_identity.is_none()
                     && step.state == StepState::Pending
+                    && self.steps.last().is_none_or(|s| {
+                        s.state == StepState::Applied
+                            || (self.direct && s.state == StepState::Restored)
+                    })
+            }
+            Record::Applied {
+                seq,
+                target_identity,
+            } => self.steps.get(*seq).is_some_and(|step| {
+                step.state == StepState::Pending
+                    && target_identity.as_ref().is_none_or(|identity| {
+                        self.direct && step.exchanged_identity.is_none() && !identity.is_empty()
+                    })
+            }),
+            Record::Skipped { seq } => {
+                self.direct
+                    && !self.undo
                     && self
                         .steps
-                        .last()
-                        .is_none_or(|s| s.state == StepState::Applied)
+                        .get(*seq)
+                        .is_some_and(|s| s.state == StepState::Pending)
             }
-            Record::Applied { seq } => self
-                .steps
-                .get(*seq)
-                .is_some_and(|s| s.state == StepState::Pending),
             Record::RestoreIntent { seq } => {
                 self.steps
                     .get(*seq)
@@ -483,7 +590,14 @@ impl Operation {
         }
         match record {
             Record::Prepare { step } => self.steps.push(step),
-            Record::Applied { seq } => self.steps[seq].state = StepState::Applied,
+            Record::Applied {
+                seq,
+                target_identity,
+            } => {
+                self.steps[seq].state = StepState::Applied;
+                self.steps[seq].target_identity = target_identity;
+            }
+            Record::Skipped { seq } => self.steps[seq].state = StepState::Restored,
             Record::RestoreIntent { seq } => self.steps[seq].state = StepState::Restoring,
             Record::Restored { seq } => self.steps[seq].state = StepState::Restored,
             Record::RecoveryNeeded { detail } => {
@@ -504,12 +618,17 @@ impl Operation {
             let from = Path::new(&step.from);
             let to = Path::new(&step.to);
             if matches!(step.state, StepState::Pending | StepState::Restoring)
-                && !fingerprint(to).is_ok_and(|f| f.identity == step.identity)
+                && (!fingerprint(to).is_ok_and(|f| f.identity == step.target_identity())
+                    || (fingerprint(from).is_ok_and(|f| f.identity == step.target_identity())
+                        && !platform::has_exact_name(to).unwrap_or(false)))
             {
                 continue;
             }
             if !paths.iter().any(|path| path == from) {
                 paths.push(from.to_owned());
+            }
+            if step.exchanged_identity.is_some() && !paths.iter().any(|path| path == to) {
+                paths.push(to.to_owned());
             }
             for path in &mut paths {
                 if let Ok(rest) = path.strip_prefix(from) {
@@ -517,6 +636,16 @@ impl Operation {
                         to.to_owned()
                     } else {
                         to.join(rest)
+                    };
+                } else if let Some(rest) = path
+                    .strip_prefix(to)
+                    .ok()
+                    .filter(|_| step.exchanged_identity.is_some())
+                {
+                    *path = if rest.as_os_str().is_empty() {
+                        from.to_owned()
+                    } else {
+                        from.join(rest)
                     };
                 }
             }

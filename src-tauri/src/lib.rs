@@ -12,7 +12,7 @@ pub mod template;
 mod desktop {
     use crate::{
         configuration::{self, WINDOW_STATE_FILE},
-        engine::Engine,
+        engine::{Engine, ExecutionResult},
         model::*,
         rename_log::{LogStatus, RenameLog, Retention, LOG_FILE, RETENTION_KEY},
         storage::{APP_SUBDIRECTORY, RECOVERY_FILE},
@@ -308,13 +308,13 @@ mod desktop {
         log: tauri::State<'_, LogState>,
         app: tauri::AppHandle,
         plan_id: String,
-    ) -> Result<HistoryEntry> {
+    ) -> Result<ExecutionResult> {
         let log = Arc::clone(log.inner());
         task(state.0.clone(), move |e| {
             let entry = e.execute(&plan_id, &|p| {
                 let _ = app.emit("operation-progress", p);
             })?;
-            log_completed(&app, &log, e, &entry);
+            log_completed(&app, &log, e, &entry.operation);
             Ok(entry)
         })
         .await

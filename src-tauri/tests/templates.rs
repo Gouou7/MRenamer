@@ -322,7 +322,7 @@ fn filesystem_preview_matches_execution_and_undo() {
     assert!(file.new_name.ends_with("_parent_a.txt"));
     // Actual execution crosses a whole-second boundary, but retains the previewed time.
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    let op = engine.execute(&plan.id, &|_| {}).unwrap();
+    let op = engine.execute(&plan.id, &|_| {}).unwrap().operation;
     assert_eq!(fs::read_to_string(&file.target_path).unwrap(), "payload");
     engine.undo(&op.id, &|_| {}).unwrap();
     assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "payload");
@@ -351,7 +351,7 @@ fn file_metadata_variables_are_read_without_fallback() {
 }
 
 #[test]
-fn variable_names_keep_conflict_identity_and_rollback_checks() {
+fn variable_names_keep_conflict_and_identity_checks_when_some_files_fail() {
     let temp = common::tempdir().unwrap();
     let a = temp.path().join("a.txt");
     let b = temp.path().join("b.txt");
@@ -378,14 +378,15 @@ fn variable_names_keep_conflict_identity_and_rollback_checks() {
         .target_path
         .clone();
     let created = std::cell::Cell::new(false);
-    let error = engine
+    let result = engine
         .execute(&plan.id, &|progress| {
             if progress.done == 1 && !created.replace(true) {
                 fs::write(&occupied, "external").unwrap();
             }
         })
-        .unwrap_err();
-    assert_eq!(error.code, "rolledBack");
+        .unwrap();
+    assert_eq!(result.operation.count, 1);
+    engine.undo(&result.operation.id, &|_| {}).unwrap();
     assert_eq!(fs::read_to_string(&a).unwrap(), "A");
     assert_eq!(fs::read_to_string(&b).unwrap(), "B");
     assert_eq!(fs::read_to_string(&occupied).unwrap(), "external");

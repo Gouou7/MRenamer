@@ -78,6 +78,24 @@ test("a refresh error preserves completed history and removes stale paths", asyn
     .toBe("undone");
 });
 
+test("a partial execution refreshes both successful and unchanged names", async ({
+  page,
+}) => {
+  const execute = await prepare(page);
+  await page.evaluate(() => {
+    (window as any).__executeFailedRow = 1;
+  });
+  await execute.click();
+  await expect(page.locator(".status-error")).toContainText(
+    "已重命名1项 1项保留原名称",
+  );
+  await expect(page.locator("tbody")).toContainText("/fixtures/1_image0.png");
+  await expect(page.locator("tbody")).toContainText("/fixtures/image1.png");
+  expect(
+    await page.evaluate(() => (window as any).__scanCalls.at(-1).paths),
+  ).toEqual(["/fixtures/1_image0.png", "/fixtures/image1.png"]);
+});
+
 test("a rolled back execution keeps the original list and releases the busy state", async ({
   page,
 }) => {

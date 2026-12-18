@@ -448,12 +448,15 @@ test("reordered preview invalidates the old plan and execution locks row order",
       win.__executeCalls.push(args);
       await new Promise((resolve) => setTimeout(resolve, 500));
       return {
-        id: "operation",
-        created: 1700000000,
-        status: "completed",
-        count: 4,
-        detail: "",
-        pendingPaths: [],
+        operation: {
+          id: "operation",
+          created: 1700000000,
+          status: "completed",
+          count: 4,
+          detail: "",
+          pendingPaths: [],
+        },
+        paths: [],
       };
     };
   });

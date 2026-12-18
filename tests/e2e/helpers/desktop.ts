@@ -251,12 +251,14 @@ export async function mockDesktop(
             const plan = plans.get(args.planId);
             if (!plan) throw { code: "stalePlan", detail: "fixture" };
             plans.delete(args.planId);
+            const failedRow = win.__executeFailedRow;
             const operation = {
               id: `operation-${win.__executeCalls.length}`,
               created: Math.floor(Date.now() / 1000),
               status: "completed",
-              count: plan.changes,
-              detail: "",
+              count: plan.changes - (failedRow === undefined ? 0 : 1),
+              detail:
+                failedRow === undefined ? "" : "fixture sharing violation",
               pendingPaths: [],
             };
             if (win.__executeError) {
@@ -270,16 +272,26 @@ export async function mockDesktop(
             }
             originals.set(operation.id, entries);
             // Reuse the backend fixture's returned plan; do not calculate rules here.
-            entries = plan.rows.map((row: any) => ({
-              ...entries.find((entry) => entry.id === row.id),
-              id: row.targetPath,
-              path: row.targetPath,
-              name: row.newName,
-            }));
+            entries = plan.rows.map((row: any, index: number) => {
+              const entry = entries.find((entry) => entry.id === row.id);
+              return index === failedRow
+                ? entry
+                : {
+                    ...entry,
+                    id: row.targetPath,
+                    path: row.targetPath,
+                    name: row.newName,
+                  };
+            });
             win.__historyEntries.unshift(operation);
             win.__executed = true;
             recordRename();
-            return operation;
+            return {
+              operation,
+              paths: plan.rows.flatMap((row: any, index: number) =>
+                row.error ? [] : [entries[index].path],
+              ),
+            };
           }
           if (command === "plugin:event|listen") {
             const id = ++callback;

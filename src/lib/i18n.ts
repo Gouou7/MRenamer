@@ -254,6 +254,9 @@ const zh = {
     invalidName: "名称不符合文件系统要求",
     duplicateTarget: "多个对象使用相同名称",
     targetExists: "目标名称已存在",
+    atomicRenameUnavailable: "当前文件系统无法直接完成此名称变更",
+    renameFailed: "重命名失败 原名称已保留",
+    partialRename: "已重命名{{renamed}}项 {{failed}}项保留原名称",
     stalePlan: "文件已变化 请重新预览",
     refreshFailed: "重命名已完成 列表刷新失败 请重新添加对象",
     conflicts: "请先解决名称冲突",
@@ -545,6 +548,11 @@ const en = {
     invalidName: "Invalid file name",
     duplicateTarget: "Multiple objects have the same target name",
     targetExists: "Target name already exists",
+    atomicRenameUnavailable:
+      "This file system cannot perform this name change atomically",
+    renameFailed: "Rename failed Original names retained",
+    partialRename:
+      "Renamed {{renamed}} items {{failed}} items kept their original names",
     stalePlan: "Files have changed Refresh the preview",
     refreshFailed:
       "Rename completed Could not refresh the list Add the items again",

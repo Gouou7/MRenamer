@@ -130,6 +130,113 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
     return Err(AppError::new("unsupportedPlatform", "rename"));
     Ok(())
 }
+
+pub(crate) const ATOMIC_EXCHANGE: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+
+pub(crate) fn exchange(from: &Path, to: &Path) -> Result<()> {
+    check_ancestors(from)?;
+    check_ancestors(to)?;
+    #[cfg(target_os = "linux")]
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        from,
+        rustix::fs::CWD,
+        to,
+        rustix::fs::RenameFlags::EXCHANGE,
+    )
+    .map_err(std::io::Error::from)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let from = CString::new(from.as_os_str().as_bytes())
+            .map_err(|error| AppError::new("invalidName", error))?;
+        let to = CString::new(to.as_os_str().as_bytes())
+            .map_err(|error| AppError::new("invalidName", error))?;
+        if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    if !ATOMIC_EXCHANGE {
+        return Err(AppError::new("atomicRenameUnavailable", from.display()));
+    }
+    Ok(())
+}
+
+pub(crate) fn has_exact_name(path: &Path) -> Result<bool> {
+    let (parent, name) = path
+        .parent()
+        .zip(path.file_name())
+        .ok_or_else(|| AppError::new("invalidName", path.display()))?;
+    for entry in fs::read_dir(parent)? {
+        if entry?.file_name() == name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) struct RenameIdentity {
+    #[cfg(windows)]
+    file: Option<fs::File>,
+}
+
+impl RenameIdentity {
+    pub(crate) fn pin(_path: &Path, _identity: &str) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
+            // FAT and exFAT can reassign the directory-entry based ID during a rename.
+            // Hold the same handle across the move so the new ID is independently verifiable.
+            let file = if _identity.starts_with("LowRes {") {
+                let file = fs::OpenOptions::new()
+                    .access_mode(0)
+                    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                    .open(_path)?;
+                if low_resolution_identity(&file)? != _identity {
+                    return Err(AppError::new("stalePlan", _path.display()));
+                }
+                Some(file)
+            } else {
+                None
+            };
+            Ok(Self { file })
+        }
+        #[cfg(not(windows))]
+        Ok(Self {})
+    }
+
+    pub(crate) fn identity_at(&self, _path: &Path, _before: &str) -> Result<Option<String>> {
+        #[cfg(windows)]
+        if let Some(file) = &self.file {
+            let identity = low_resolution_identity(file)?;
+            check_ancestors(_path)?;
+            if fingerprint(_path)?.identity != identity {
+                return Err(AppError::new("stalePlan", _path.display()));
+            }
+            return Ok((identity != _before).then_some(identity));
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(windows)]
+fn low_resolution_identity(file: &fs::File) -> Result<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    let id = file_id::FileId::new_low_res(info.dwVolumeSerialNumber, index);
+    Ok(format!("{id:?}"))
+}
+
 pub fn valid_name(name: &str) -> bool {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
         return false;

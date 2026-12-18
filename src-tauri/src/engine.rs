@@ -2,7 +2,7 @@ use crate::template::{self, FileTimes, Template, TemplateSnapshot};
 use crate::{
     model::*,
     platform, rules,
-    storage::{Journal, Outcome, PathChange, StepState},
+    storage::{Journal, Outcome, PathChange, Step, StepState},
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -10,9 +10,20 @@ use std::{
 };
 use uuid::Uuid;
 
+#[derive(Debug, serde::Serialize)]
+pub struct ExecutionResult {
+    pub operation: HistoryEntry,
+    pub paths: Vec<String>,
+}
+
+enum RenameStep {
+    Move(usize, Option<usize>),
+    Exchange(usize, usize),
+}
+
 pub struct Engine {
     pub entries: HashMap<String, FileEntry>,
-    plan: Option<StoredPlan>,
+    plan: Option<(StoredPlan, Vec<RenameStep>)>,
     pub journal: Journal,
 }
 impl Engine {
@@ -224,27 +235,31 @@ impl Engine {
                 Ok(entry)
             })
             .collect::<Result<Vec<_>>>()?;
-        let preview = calculate_compiled(&entries, &selected, &compiled, revision, &snapshot)?;
-        self.plan = Some(StoredPlan {
-            preview: preview.clone(),
-            entries,
-            rules: compiled,
-            selected,
-            snapshot,
-        });
+        let (preview, steps) =
+            calculate_compiled(&entries, &selected, &compiled, revision, &snapshot)?;
+        self.plan = Some((
+            StoredPlan {
+                preview: preview.clone(),
+                entries,
+                rules: compiled,
+                selected,
+                snapshot,
+            },
+            steps,
+        ));
         Ok(preview)
     }
-    pub fn execute(&mut self, id: &str, progress: &dyn Fn(Progress)) -> Result<HistoryEntry> {
+    pub fn execute(&mut self, id: &str, progress: &dyn Fn(Progress)) -> Result<ExecutionResult> {
         if let Some(issue) = self.journal.issue() {
             return Err(issue.clone());
         }
         if self.journal.has_active() {
             return Err(AppError::new("recoveryRequired", ""));
         }
-        let plan = self
+        let (plan, steps) = self
             .plan
             .take()
-            .filter(|p| p.preview.id == id)
+            .filter(|(plan, _)| plan.preview.id == id)
             .ok_or_else(|| AppError::new("stalePlan", ""))?;
         if plan.preview.conflicts > 0 || plan.preview.changes == 0 {
             return Err(AppError::new("conflicts", ""));
@@ -256,7 +271,8 @@ impl Engine {
             .filter(|e| chosen.contains(e.id.as_str()))
             .flat_map(|e| Path::new(&e.path).ancestors().skip(1))
             .collect();
-        for e in &plan.entries {
+        let mut unavailable = HashMap::new();
+        for (index, e) in plan.entries.iter().enumerate() {
             let selected = chosen.contains(e.id.as_str());
             let dependency = e.kind == "directory" && parents.contains(Path::new(&e.path));
             if !selected && !dependency {
@@ -264,75 +280,121 @@ impl Engine {
             }
             if let Some(old) = &e.fingerprint {
                 platform::check_ancestors(Path::new(&e.path))?;
-                let current = fingerprint(Path::new(&e.path))?;
+                let current = match fingerprint(Path::new(&e.path)) {
+                    Ok(current) => current,
+                    Err(error) if selected && e.kind == "file" => {
+                        unavailable.insert(index, error);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 if (selected && current != *old) || current.identity != old.identity {
                     return Err(AppError::new("stalePlan", &e.path));
                 }
             }
         }
-        let rechecked = calculate_compiled(
+        let (rechecked, _) = calculate_compiled(
             &plan.entries,
             &plan.selected,
             &plan.rules,
             plan.preview.revision,
             &plan.snapshot,
         )?;
-        if rechecked.conflicts > 0 {
-            return Err(AppError::new("conflicts", ""));
-        }
         let op = Uuid::new_v4().to_string();
-        let mut changes = Vec::with_capacity(plan.preview.changes);
-        let mut groups: BTreeMap<PathBuf, Vec<&PreviewRow>> = BTreeMap::new();
-        for row in &plan.preview.rows {
-            if row.selected && row.original_name != row.new_name && row.error.is_none() {
-                changes.push(PathChange {
+        let rows = &plan.preview.rows;
+        self.journal.create(
+            &op,
+            rows.iter()
+                .filter(|row| row.selected && row.original_name != row.new_name)
+                .map(|row| PathChange {
                     from: row.original_path.clone(),
                     to: row.target_path.clone(),
-                });
-                groups
-                    .entry(
-                        Path::new(&row.original_path)
-                            .parent()
-                            .unwrap()
-                            .to_path_buf(),
-                    )
-                    .or_default()
-                    .push(row);
-            }
-        }
-        let mut groups = groups.into_iter().collect::<Vec<_>>();
-        groups.sort_by_key(|(p, _)| std::cmp::Reverse(p.components().count()));
-        self.journal.create(&op, changes)?;
+                })
+                .collect(),
+        )?;
         let mut seq = 0;
-        let result = (|| -> Result<HistoryEntry> {
-            for (parent, rows) in groups {
-                let mut staged = Vec::new();
-                for row in rows {
-                    let temp = parent.join(format!(".renamer-{}", Uuid::new_v4()));
-                    let expected = &plan
-                        .entries
-                        .iter()
-                        .find(|e| e.id == row.id)
-                        .unwrap()
+        let result = (|| -> Result<ExecutionResult> {
+            let mut renamed = HashMap::new();
+            let mut failures = Vec::new();
+            let mut done = 0;
+            for step in steps {
+                let (first, second, dependency) = match step {
+                    RenameStep::Move(index, dependency) => (index, None, dependency),
+                    RenameStep::Exchange(a, b) => (a, Some(b), None),
+                };
+                let row = &rows[first];
+                let from = Path::new(&row.original_path);
+                let to = from.with_file_name(&row.new_name);
+                let identity = |index: usize| {
+                    plan.entries[index]
                         .fingerprint
                         .as_ref()
                         .unwrap()
-                        .identity;
-                    self.move_step(&mut seq, Path::new(&row.original_path), &temp, expected)?;
-                    staged.push((temp, parent.join(&row.new_name), expected.clone()));
+                        .identity
+                        .as_str()
+                };
+                let recheck_error = std::iter::once(first)
+                    .chain(second)
+                    .find_map(|index| rechecked.rows[index].error.as_deref());
+                let unavailable = std::iter::once(first)
+                    .chain(second)
+                    .find_map(|index| unavailable.get(&index));
+                let error = if let Some(error) = unavailable {
+                    Some(error.clone())
+                } else if let Some(code) = recheck_error {
+                    Some(AppError::new(code, to.display()))
+                } else if let Some(blocker) = dependency
+                    .filter(|&index| !renamed.contains_key(Path::new(&rows[index].original_path)))
+                {
+                    Some(AppError::new("targetExists", &rows[blocker].original_path))
+                } else {
+                    self.move_step(&mut seq, from, &to, identity(first), second.map(identity))?
+                };
+                for index in std::iter::once(first).chain(second) {
+                    let row = &rows[index];
+                    if let Some(error) = &error {
+                        failures.push(format!(
+                            "{} → {}: {}",
+                            row.original_path, row.new_name, error.detail
+                        ));
+                    } else {
+                        renamed.insert(PathBuf::from(&row.original_path), row.new_name.clone());
+                    }
+                    done += 1;
                 }
-                for (from, to, identity) in staged {
-                    self.move_step(&mut seq, &from, &to, &identity)?;
-                    progress(Progress {
-                        phase: "execute".into(),
-                        done: seq / 2,
-                        total: plan.preview.changes,
+                progress(Progress {
+                    phase: "execute".into(),
+                    done,
+                    total: plan.preview.changes,
+                });
+            }
+            let detail = failures.join("\n");
+            let mut paths = Vec::with_capacity(rows.len());
+            let mut changes = Vec::new();
+            for row in rows.iter().filter(|row| row.error.is_none()) {
+                let original = Path::new(&row.original_path);
+                let actual = projected(original, &renamed).to_string_lossy().into_owned();
+                if renamed.contains_key(original) {
+                    changes.push(PathChange {
+                        from: row.original_path.clone(),
+                        to: actual.clone(),
                     });
                 }
+                paths.push(actual);
             }
-            self.journal.finish(Outcome::Completed, "")
+            let operation = if changes.is_empty() {
+                self.journal
+                    .finish_with_changes(Outcome::RolledBack, &detail, Some(changes))?
+            } else {
+                self.journal
+                    .finish_with_changes(Outcome::Completed, &detail, Some(changes))?
+            };
+            Ok(ExecutionResult { operation, paths })
         })();
         match result {
+            Ok(entry) if entry.operation.count == 0 => {
+                Err(AppError::new("renameFailed", entry.operation.detail))
+            }
             Ok(entry) => Ok(entry),
             Err(error) => {
                 let rollback = self
@@ -347,16 +409,61 @@ impl Engine {
             }
         }
     }
-    fn move_step(&mut self, seq: &mut usize, from: &Path, to: &Path, identity: &str) -> Result<()> {
-        if fingerprint(from)?.identity != identity {
-            return Err(AppError::new("stalePlan", from.display()));
+    fn move_step(
+        &mut self,
+        seq: &mut usize,
+        from: &Path,
+        to: &Path,
+        identity: &str,
+        exchanged_identity: Option<&str>,
+    ) -> Result<Option<AppError>> {
+        let check = |path: &Path, expected: &str| -> Result<()> {
+            platform::check_ancestors(path)?;
+            if fingerprint(path)?.identity != expected {
+                return Err(AppError::new("stalePlan", path.display()));
+            }
+            Ok(())
+        };
+        if let Err(error) = check(from, identity)
+            .and_then(|()| exchanged_identity.map_or(Ok(()), |expected| check(to, expected)))
+        {
+            return Ok(Some(error));
+        }
+        if exchanged_identity == Some(identity) {
+            return Ok(Some(AppError::new("atomicRenameUnavailable", to.display())));
+        }
+        let pinned = match platform::RenameIdentity::pin(from, identity) {
+            Ok(pinned) => pinned,
+            Err(error) => return Ok(Some(error)),
+        };
+        let case_alias = exchanged_identity.is_none() && has_identity(Some(to), identity);
+        let index = *seq;
+        self.journal.prepare_move(
+            from.to_str().unwrap(),
+            to.to_str().unwrap(),
+            identity,
+            exchanged_identity,
+        )?;
+        *seq += 1;
+        let moved = if exchanged_identity.is_some() {
+            platform::exchange(from, to)
+        } else {
+            platform::rename_no_replace(from, to)
+        };
+        let error = match moved {
+            Ok(()) if case_alias && !platform::has_exact_name(to)? => {
+                Some(AppError::new("atomicRenameUnavailable", to.display()))
+            }
+            Ok(()) => None,
+            Err(error) => Some(error),
+        };
+        if let Some(error) = error {
+            self.journal.skipped(index)?;
+            return Ok(Some(error));
         }
         self.journal
-            .prepare(from.to_str().unwrap(), to.to_str().unwrap(), identity)?;
-        platform::rename_no_replace(from, to)?;
-        self.journal.applied(*seq)?;
-        *seq += 1;
-        Ok(())
+            .applied_move(index, pinned.identity_at(to, identity)?)?;
+        Ok(None)
     }
     fn restore(&mut self, progress: &dyn Fn(Progress)) -> Result<()> {
         let steps = self
@@ -367,18 +474,25 @@ impl Engine {
             .collect::<Vec<_>>();
         // Simulate the reverse directory moves first so a conflict blocks undo
         // before any object is touched, even when children currently live under renamed parents.
-        let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
-        let virtual_path = |path: &Path, moves: &[(PathBuf, PathBuf)]| -> Option<PathBuf> {
+        let mut moves: Vec<&Step> = Vec::new();
+        let virtual_path = |path: &Path, moves: &[&Step]| -> Option<PathBuf> {
             let mut value = path.to_path_buf();
-            for (from, to) in moves.iter().rev() {
-                if let Some(rest) = strip_prefix_fs(&value, to) {
+            for step in moves.iter().rev() {
+                let from = Path::new(&step.from);
+                let to = Path::new(&step.to);
+                if let Some(rest) = strip_prefix_fs(&value, from) {
                     value = if rest.as_os_str().is_empty() {
-                        from.clone()
+                        to.to_path_buf()
+                    } else {
+                        to.join(rest)
+                    };
+                } else if let Some(rest) = strip_prefix_fs(&value, to) {
+                    step.exchanged_identity.as_ref()?;
+                    value = if rest.as_os_str().is_empty() {
+                        from.to_path_buf()
                     } else {
                         from.join(rest)
                     };
-                } else if strip_prefix_fs(&value, from).is_some() {
-                    return None;
                 }
             }
             Some(value)
@@ -389,23 +503,8 @@ impl Engine {
             }
             let a = virtual_path(Path::new(&s.from), &moves);
             let b = virtual_path(Path::new(&s.to), &moves);
-            let own = b
-                .as_ref()
-                .and_then(|p| fingerprint(p).ok())
-                .is_some_and(|f| f.identity == s.identity);
-            if own {
-                if a.as_ref()
-                    .is_some_and(|p| std::fs::symlink_metadata(p).is_ok())
-                {
-                    return Err(AppError::new("undoConflict", &s.from));
-                }
-                moves.push((PathBuf::from(&s.to), PathBuf::from(&s.from)));
-            } else if !a
-                .as_ref()
-                .and_then(|p| fingerprint(p).ok())
-                .is_some_and(|f| f.identity == s.identity)
-            {
-                return Err(AppError::new("undoConflict", &s.to));
+            if needs_restore(s, a.as_deref(), b.as_deref())? {
+                moves.push(s);
             }
         }
         for (i, (seq, s)) in steps.iter().enumerate() {
@@ -414,16 +513,24 @@ impl Engine {
             }
             let source = Path::new(&s.from);
             let target = Path::new(&s.to);
-            let from_identity = fingerprint(source).ok().map(|f| f.identity);
-            let to_identity = fingerprint(target).ok().map(|f| f.identity);
+            let moved = needs_restore(s, Some(source), Some(target))?;
             self.journal.restore_intent(*seq)?;
-            if to_identity.as_deref() == Some(s.identity.as_str()) {
-                if std::fs::symlink_metadata(source).is_ok() {
-                    return Err(AppError::new("undoConflict", source.display()));
+            if moved {
+                if s.exchanged_identity.is_some() {
+                    platform::exchange(target, source)?;
+                } else {
+                    let target_identity = s.target_identity();
+                    let case_alias = has_identity(Some(source), target_identity);
+                    let pinned = platform::RenameIdentity::pin(target, target_identity)?;
+                    platform::rename_no_replace(target, source)?;
+                    let restored_identity = pinned.identity_at(source, target_identity)?;
+                    if (case_alias && !platform::has_exact_name(source)?)
+                        || (restored_identity.is_none()
+                            && !has_identity(Some(source), target_identity))
+                    {
+                        return Err(AppError::new("undoConflict", source.display()));
+                    }
                 }
-                platform::rename_no_replace(target, source)?;
-            } else if from_identity.as_deref() != Some(s.identity.as_str()) {
-                return Err(AppError::new("undoConflict", target.display()));
             }
             self.journal.restored(*seq)?;
             progress(Progress {
@@ -450,6 +557,45 @@ impl Engine {
         }
         result
     }
+}
+
+fn has_identity(path: Option<&Path>, identity: &str) -> bool {
+    path.and_then(|path| fingerprint(path).ok())
+        .is_some_and(|file| file.identity == identity)
+}
+
+fn needs_restore(step: &Step, from: Option<&Path>, to: Option<&Path>) -> Result<bool> {
+    let at_source = has_identity(from, &step.identity);
+    let at_target = has_identity(to, step.target_identity());
+    if let Some(other) = &step.exchanged_identity {
+        if at_target && has_identity(from, other) {
+            return Ok(true);
+        }
+        if at_source && has_identity(to, other) {
+            return Ok(false);
+        }
+    } else if (at_source && has_identity(to, &step.identity))
+        || (at_target && has_identity(from, step.target_identity()))
+    {
+        // Case-insensitive lookup can resolve both spellings to the same entry.
+        // Two actual directory entries with the same identity are hard links.
+        match (
+            platform::has_exact_name(from.unwrap())?,
+            platform::has_exact_name(to.unwrap())?,
+        ) {
+            (false, true) => return Ok(true),
+            (true, false) => return Ok(false),
+            _ => (),
+        }
+    } else if at_source {
+        return Ok(false);
+    } else if at_target {
+        if from.is_some_and(|path| std::fs::symlink_metadata(path).is_ok()) {
+            return Err(AppError::new("undoConflict", &step.from));
+        }
+        return Ok(true);
+    }
+    Err(AppError::new("undoConflict", &step.to))
 }
 
 fn projected(path: &Path, names: &HashMap<PathBuf, String>) -> PathBuf {
@@ -490,7 +636,7 @@ pub fn calculate_with_context(
     snapshot: &TemplateSnapshot,
 ) -> Result<RenamePlan> {
     let compiled = rules::compile(rule_list)?;
-    calculate_compiled(entries, selected, &compiled, revision, snapshot)
+    calculate_compiled(entries, selected, &compiled, revision, snapshot).map(|(preview, _)| preview)
 }
 
 fn calculate_compiled(
@@ -499,7 +645,7 @@ fn calculate_compiled(
     rule_list: &[rules::CompiledRule],
     revision: u64,
     snapshot: &TemplateSnapshot,
-) -> Result<RenamePlan> {
+) -> Result<(RenamePlan, Vec<RenameStep>)> {
     let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let mut counters: HashMap<(String, String), usize> = HashMap::new();
     let mut names = HashMap::new();
@@ -586,12 +732,18 @@ fn calculate_compiled(
             error_params,
         });
     }
-    let changing: HashMap<PathBuf, &FileEntry> = entries
-        .iter()
-        .filter(|e| names.contains_key(Path::new(&e.path)))
-        .map(|e| (PathBuf::from(&e.path), e))
-        .collect();
+    let mut changing: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if let Some(file) = entry
+            .fingerprint
+            .as_ref()
+            .filter(|_| names.contains_key(Path::new(&entry.path)))
+        {
+            changing.entry(&file.identity).or_default().push(index);
+        }
+    }
     let mut destinations: HashMap<PathBuf, usize> = HashMap::new();
+    let mut dependencies = vec![None; rows.len()];
     // Detect aliasing on the actual filesystem, including case-insensitive volumes.
     for i in 0..rows.len() {
         let original_path = rows[i].original_path.clone();
@@ -617,16 +769,19 @@ fn calculate_compiled(
             && std::fs::symlink_metadata(&target_local).is_ok()
         {
             let occupant = fingerprint(&target_local).ok();
-            let allowed = occupant.as_ref().is_some_and(|fp| {
-                changing.values().any(|e| {
-                    e.fingerprint
-                        .as_ref()
-                        .is_some_and(|own| own.identity == fp.identity)
-                        && strip_prefix_fs(&target_local, Path::new(&e.path))
+            let owner = occupant.as_ref().and_then(|file| {
+                changing
+                    .get(file.identity.as_str())?
+                    .iter()
+                    .copied()
+                    .find(|&index| {
+                        strip_prefix_fs(&target_local, Path::new(&entries[index].path))
                             .is_some_and(|rest| rest.as_os_str().is_empty())
-                })
+                    })
             });
-            if !allowed {
+            if let Some(owner) = owner {
+                dependencies[i] = (owner != i).then_some(owner);
+            } else {
                 rows[i].error = Some("targetExists".into());
             }
         }
@@ -654,6 +809,11 @@ fn calculate_compiled(
             }
         }
     }
+    let steps = if rows.iter().any(|row| row.selected && row.error.is_some()) {
+        Vec::new()
+    } else {
+        schedule_renames(&mut rows, &dependencies)
+    };
     for row in &mut rows {
         row.status = if row.error.is_some() {
             "error"
@@ -672,13 +832,68 @@ fn calculate_compiled(
         .iter()
         .filter(|r| r.selected && r.error.is_some())
         .count();
-    Ok(RenamePlan {
-        id: Uuid::new_v4().to_string(),
-        revision,
-        rows,
-        changes,
-        conflicts,
-    })
+    Ok((
+        RenamePlan {
+            id: Uuid::new_v4().to_string(),
+            revision,
+            rows,
+            changes,
+            conflicts,
+        },
+        steps,
+    ))
+}
+
+fn schedule_renames(rows: &mut [PreviewRow], dependencies: &[Option<usize>]) -> Vec<RenameStep> {
+    let mut groups = BTreeMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        if row.selected && row.original_name != row.new_name {
+            let parent = Path::new(&row.original_path)
+                .parent()
+                .unwrap()
+                .to_path_buf();
+            groups
+                .entry((std::cmp::Reverse(parent.components().count()), parent))
+                .or_insert_with(Vec::new)
+                .push(index);
+        }
+    }
+    let mut steps = Vec::new();
+    let mut visited = vec![false; rows.len()];
+    for start in groups.into_values().flatten() {
+        let mut chain = Vec::new();
+        let mut next = Some(start);
+        while let Some(index) = next.filter(|&index| !visited[index]) {
+            visited[index] = true;
+            chain.push(index);
+            next = dependencies[index];
+        }
+        if let Some(cycle_start) = next.and_then(|index| chain.iter().position(|&i| i == index)) {
+            let cycle = &chain[cycle_start..];
+            match cycle {
+                &[a, b]
+                    if platform::ATOMIC_EXCHANGE
+                        && rows[a].new_name == rows[b].original_name
+                        && rows[b].new_name == rows[a].original_name =>
+                {
+                    steps.push(RenameStep::Exchange(a, b));
+                }
+                _ => {
+                    for &index in cycle {
+                        rows[index].error = Some("atomicRenameUnavailable".into());
+                    }
+                }
+            }
+            chain.truncate(cycle_start);
+        }
+        steps.extend(
+            chain
+                .into_iter()
+                .rev()
+                .map(|index| RenameStep::Move(index, dependencies[index])),
+        );
+    }
+    steps
 }
 
 fn case_sensitive(parent: &Path) -> bool {

@@ -22,17 +22,21 @@ fn hardlink_target_outside_the_batch_is_a_conflict() {
 
 #[cfg(windows)]
 #[test]
-fn locked_source_does_not_leave_staged_names() {
+fn locked_source_keeps_its_name_and_other_files_continue() {
     use std::os::windows::fs::OpenOptionsExt;
     let t = tempdir().unwrap();
     let a = t.path().join("a.txt");
     let b = t.path().join("b.txt");
+    let c = t.path().join("c.txt");
     fs::write(&a, "A").unwrap();
     fs::write(&b, "B").unwrap();
+    fs::write(&c, "C").unwrap();
     let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
     let entries = e
         .scan(
-            vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
+            [&a, &b, &c]
+                .map(|path| path.to_str().unwrap().into())
+                .to_vec(),
             false,
             false,
             &noop,
@@ -42,18 +46,27 @@ fn locked_source_does_not_leave_staged_names() {
     let p = e.preview(ids.clone(), ids, vec![add("new_")], 0).unwrap();
     let locked = fs::OpenOptions::new()
         .read(true)
-        .share_mode(3)
+        .share_mode(0)
         .open(&b)
         .unwrap();
-    assert!(e.execute(&p.id, &noop).is_err());
+    let result = e.execute(&p.id, &noop).unwrap();
+    assert_eq!(result.operation.count, 2);
+    assert_eq!(e.journal.changes(&result.operation.id).len(), 2);
     drop(locked);
-    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+    assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
     assert_eq!(fs::read_to_string(&b).unwrap(), "B");
-    assert!(!t.path().join("new_a.txt").exists());
+    assert_eq!(fs::read_to_string(t.path().join("new_c.txt")).unwrap(), "C");
+    assert!(!a.exists());
+    assert!(!c.exists());
+    assert!(!t.path().join("new_b.txt").exists());
     assert!(!fs::read_dir(t.path())
         .unwrap()
         .flatten()
         .any(|entry| entry.file_name().to_string_lossy().starts_with(".renamer-")));
+    e.undo(&result.operation.id, &noop).unwrap();
+    assert_eq!(fs::read_to_string(a).unwrap(), "A");
+    assert_eq!(fs::read_to_string(b).unwrap(), "B");
+    assert_eq!(fs::read_to_string(c).unwrap(), "C");
 }
 
 #[cfg(unix)]
@@ -114,11 +127,11 @@ fn linked_ancestors_are_resolved_for_rename_and_undo() {
     assert_eq!(plan.conflicts, 0);
     assert_eq!(plan.changes, 2);
     let renamed = real.join("new_sub/new_a.txt");
-    assert_eq!(plan.rows[1].target_path, renamed.to_str().unwrap());
+    assert_eq!(Path::new(&plan.rows[1].target_path), renamed);
 
     fs::rename(&alias, t.path().join("old_alias")).unwrap();
     link_directory(&alternate, &alias);
-    let op = engine.execute(&plan.id, &noop).unwrap();
+    let op = engine.execute(&plan.id, &noop).unwrap().operation;
     assert_eq!(fs::read_to_string(&renamed).unwrap(), "original");
     assert_eq!(
         fs::read_to_string(alias.join("sub/a.txt")).unwrap(),
@@ -302,7 +315,7 @@ fn alphabetic_preview_matches_execution_and_undo() {
         assert_eq!(plan.conflicts, 0);
         assert_eq!(plan.rows[0].new_name, names[0]);
         assert_eq!(plan.rows[1].new_name, names[1]);
-        let op = engine.execute(&plan.id, &noop).unwrap();
+        let op = engine.execute(&plan.id, &noop).unwrap().operation;
         assert_eq!(
             fs::read_to_string(t.path().join(names[0])).unwrap(),
             "file content"
@@ -354,7 +367,7 @@ fn execute(e: &mut Engine, entries: &[FileEntry], rules: Vec<RenameRule>) -> His
     let ids = entries.iter().map(|x| x.id.clone()).collect::<Vec<_>>();
     let plan = e.preview(ids.clone(), ids, rules, 1).unwrap();
     assert_eq!(plan.conflicts, 0, "{:?}", plan);
-    e.execute(&plan.id, &noop).unwrap()
+    e.execute(&plan.id, &noop).unwrap().operation
 }
 #[test]
 fn rename_nested_and_undo() {
@@ -373,18 +386,21 @@ fn rename_nested_and_undo() {
         .map(|entry| entry.id.clone())
         .collect();
     let plan = e.preview(ids, selected, vec![add("new_")], 1).unwrap();
-    let op = e.execute(&plan.id, &noop).unwrap();
+    let op = e.execute(&plan.id, &noop).unwrap().operation;
     assert_eq!(
         fs::read_to_string(t.path().join("new_folder/new_child/new_file.txt")).unwrap(),
         "payload"
     );
     assert!(t.path().join("new_folder/new_child/keep.txt").exists());
     assert_eq!(e.journal.changes(&op.id).len(), 3);
-    assert!(e.journal.changes(&op.id).iter().any(|change| change.to
-        == t.path()
-            .join("new_folder/new_child/new_file.txt")
-            .to_str()
-            .unwrap()));
+    assert!(e
+        .journal
+        .changes(&op.id)
+        .iter()
+        .any(|change| Path::new(&change.to) == t.path().join("new_folder/new_child/new_file.txt")));
+    e.journal.start_undo(&op.id).unwrap();
+    drop(e);
+    let mut e = Engine::open(&recovery);
     e.undo(&op.id, &noop).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("child/file.txt")).unwrap(),
@@ -417,15 +433,29 @@ fn exchange_names_and_case_only() {
             left: false,
         },
     };
-    let op = execute(&mut e, &entries, vec![movement]);
-    assert_eq!(fs::read_to_string(&a).unwrap(), "B");
-    assert_eq!(fs::read_to_string(&b).unwrap(), "A");
-    assert!(e
-        .journal
-        .changes(&op.id)
+    let ids = entries
         .iter()
-        .any(|change| change.from == a.to_str().unwrap() && change.to == b.to_str().unwrap()));
-    e.undo(&op.id, &noop).unwrap();
+        .map(|entry| entry.id.clone())
+        .collect::<Vec<_>>();
+    let plan = e.preview(ids.clone(), ids, vec![movement], 0).unwrap();
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        let op = e.execute(&plan.id, &noop).unwrap().operation;
+        assert_eq!(fs::read_to_string(&a).unwrap(), "B");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "A");
+        assert!(e.journal.changes(&op.id).iter().any(|change| {
+            change.from == a.to_str().unwrap() && change.to == b.to_str().unwrap()
+        }));
+        e.undo(&op.id, &noop).unwrap();
+    } else {
+        assert_eq!(plan.conflicts, 2);
+        assert!(plan
+            .rows
+            .iter()
+            .all(|row| row.error.as_deref() == Some("atomicRenameUnavailable")));
+        assert!(e.execute(&plan.id, &noop).is_err());
+    }
+    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "B");
     let entries = load(&mut e, &a, false);
     let case = RenameRule {
         id: "case".into(),
@@ -437,12 +467,20 @@ fn exchange_names_and_case_only() {
         },
     };
     let op = execute(&mut e, &entries, vec![case]);
-    assert!(t.path().join("AB.txt").exists());
+    let has_name = |name| {
+        fs::read_dir(t.path())
+            .unwrap()
+            .any(|entry| entry.unwrap().file_name() == name)
+    };
+    assert!(has_name("AB.txt"));
+    assert!(!has_name("ab.txt"));
     assert_eq!(
         e.journal.changes(&op.id)[0].to,
         t.path().join("AB.txt").to_str().unwrap()
     );
     e.undo(&op.id, &noop).unwrap();
+    assert!(has_name("ab.txt"));
+    assert!(!has_name("AB.txt"));
     assert_eq!(fs::read_to_string(&a).unwrap(), "A");
 }
 #[test]
@@ -536,7 +574,7 @@ fn unselected_changes_after_preview_do_not_block_execution() {
         } else {
             fs::write(&b, "external change").unwrap();
         }
-        let operation = engine.execute(&plan.id, &noop).unwrap();
+        let operation = engine.execute(&plan.id, &noop).unwrap().operation;
         assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
         engine.undo(&operation.id, &noop).unwrap();
         assert_eq!(fs::read_to_string(&a).unwrap(), "A");
@@ -597,7 +635,7 @@ fn interrupted_forward_step_can_be_recovered_before_or_after_the_move() {
     for moved in [false, true] {
         let t = tempdir().unwrap();
         let a = t.path().join("a");
-        let b = t.path().join("b");
+        let b = t.path().join(if moved { ".renamer-legacy" } else { "b" });
         fs::write(&a, "content").unwrap();
         let recovery = t.path().join("rename-recovery.jsonl");
         let mut engine = Engine::open(&recovery);
@@ -618,6 +656,11 @@ fn interrupted_forward_step_can_be_recovered_before_or_after_the_move() {
             .unwrap();
         if moved {
             platform::rename_no_replace(&a, &b).unwrap();
+            // Recovery records written by the staged implementation have no direct flag.
+            let legacy = fs::read_to_string(&recovery)
+                .unwrap()
+                .replace(",\"direct\":true", "");
+            fs::write(&recovery, legacy).unwrap();
         }
         // Simulate a final partial record after all committed records.
         use std::io::Write;
@@ -647,6 +690,45 @@ fn interrupted_forward_step_can_be_recovered_before_or_after_the_move() {
         assert!(!b.exists());
         assert!(!recovery.exists());
     }
+}
+
+#[test]
+fn dependent_names_move_in_order_and_keep_their_names_if_the_target_cannot_be_freed() {
+    let t = tempdir().unwrap();
+    let a = t.path().join("a.txt");
+    let aa = t.path().join("aa.txt");
+    let aaa = t.path().join("aaa.txt");
+    let b = t.path().join("b.txt");
+    fs::write(&a, "A").unwrap();
+    fs::write(&aa, "AA").unwrap();
+    fs::write(&b, "B").unwrap();
+    let mut engine = Engine::open(&t.path().join("rename-recovery.jsonl"));
+    let entries = engine
+        .scan(
+            [&a, &aa, &b]
+                .map(|path| path.to_str().unwrap().into())
+                .to_vec(),
+            false,
+            false,
+            &noop,
+        )
+        .unwrap();
+    let op = execute(&mut engine, &entries, vec![add("a")]);
+    assert_eq!(fs::read_to_string(&aa).unwrap(), "A");
+    assert_eq!(fs::read_to_string(&aaa).unwrap(), "AA");
+    engine.undo(&op.id, &noop).unwrap();
+    let ids = entries
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect::<Vec<_>>();
+    let plan = engine.preview(ids.clone(), ids, vec![add("a")], 0).unwrap();
+    fs::write(&aaa, "external").unwrap();
+    let result = engine.execute(&plan.id, &noop).unwrap();
+    assert_eq!(result.operation.count, 1);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "A");
+    assert_eq!(fs::read_to_string(&aa).unwrap(), "AA");
+    assert_eq!(fs::read_to_string(&aaa).unwrap(), "external");
+    assert_eq!(fs::read_to_string(t.path().join("ab.txt")).unwrap(), "B");
 }
 
 #[test]
@@ -688,7 +770,7 @@ fn platform_never_overwrites_existing_target() {
 }
 
 #[test]
-fn failure_after_first_final_move_rolls_back_without_overwriting() {
+fn target_taken_during_batch_leaves_only_that_file_unchanged() {
     let t = tempdir().unwrap();
     let a = t.path().join("a.txt");
     let b = t.path().join("b.txt");
@@ -712,10 +794,15 @@ fn failure_after_first_final_move_rolls_back_without_overwriting() {
             fs::write(&occupied, "external").unwrap();
         }
     });
-    assert!(result.is_err());
-    assert_eq!(result.unwrap_err().code, "rolledBack");
-    assert_eq!(fs::read_to_string(a).unwrap(), "A");
+    let result = result.unwrap();
+    assert_eq!(result.operation.count, 1);
+    assert_eq!(
+        result.paths,
+        [t.path().join("new_a.txt"), b.clone()].map(|path| path.to_str().unwrap().to_owned())
+    );
+    assert!(!a.exists());
+    assert_eq!(fs::read_to_string(t.path().join("new_a.txt")).unwrap(), "A");
     assert_eq!(fs::read_to_string(b).unwrap(), "B");
     assert_eq!(fs::read_to_string(occupied).unwrap(), "external");
-    assert_eq!(e.journal.history()[0].status, "rolledBack");
+    assert_eq!(e.journal.history()[0].status, "completed");
 }
