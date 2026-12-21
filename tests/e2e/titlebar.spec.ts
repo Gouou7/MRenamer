@@ -133,7 +133,7 @@ for (const language of ["zh-CN", "en"]) {
       await page.evaluate(() =>
         (window as any).__emitWindowEvent("tauri://close-requested", null),
       );
-      expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(0);
+      expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(1);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await page.screenshot({
@@ -144,7 +144,7 @@ for (const language of ["zh-CN", "en"]) {
       );
       await expect
         .poll(() => page.evaluate(() => (window as any).__destroyCalls))
-        .toBe(1);
+        .toBe(2);
     });
   }
 }
@@ -174,6 +174,17 @@ test("Linux keeps the app toolbar below the native titlebar", async ({
   await actions.getByRole("button", { name: "操作记录", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "操作记录" })).toBeVisible();
+});
+
+test("Linux native close works with rule presets open", async ({ page }) => {
+  await mockDesktop(page, 0, "Linux x86_64");
+  await page.goto("/");
+  await page.getByRole("button", { name: "预设", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "规则预设" })).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__emitWindowEvent("tauri://close-requested", null),
+  );
+  expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(1);
 });
 
 for (const [os, platform] of [
@@ -237,6 +248,38 @@ test("Windows titlebar can close the app with history open", async ({
   await close.click();
   expect(await page.evaluate(() => (window as any).__closeCalls)).toBe(1);
   await expect(history).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__emitWindowEvent("tauri://close-requested", null),
+  );
+  expect(await page.evaluate(() => (window as any).__destroyCalls)).toBe(1);
+});
+
+test("Windows titlebar can close the app with rule presets open", async ({
+  page,
+}) => {
+  await mockDesktop(page, 0);
+  await page.setViewportSize({ width: 760, height: 620 });
+  await page.goto("/");
+  const presets = page.getByRole("button", { name: "预设", exact: true });
+  const dialog = page.getByRole("dialog", { name: "规则预设" });
+  const dialogClose = dialog.getByRole("button", { name: "关闭", exact: true });
+  await presets.click();
+  await expect(dialogClose).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialogClose).toBeFocused();
+  await page.locator('[data-slot="dialog-overlay"]').click({
+    position: { x: 24, y: 100 },
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(presets).toBeFocused();
+  await presets.press("Enter");
+  await expect(dialog).toBeVisible();
+
+  const close = page.locator('.window-controls button[title="关闭"]');
+  await expect(close).toBeEnabled();
+  await close.click();
+  expect(await page.evaluate(() => (window as any).__closeCalls)).toBe(1);
+  await expect(dialog).toBeVisible();
   await page.evaluate(() =>
     (window as any).__emitWindowEvent("tauri://close-requested", null),
   );
@@ -316,7 +359,7 @@ test("modal dialogs detach the native snap target until they close", async ({
   await expect(page.locator("#window-maximize")).toBeVisible();
 });
 
-test("settings modal blocks native controls and keeps variables separate", async ({
+test("settings modal disables the titlebar snap target and keeps variables separate", async ({
   page,
 }) => {
   await mockDesktop(page, 0);

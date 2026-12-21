@@ -40,6 +40,7 @@
   overscroll-behavior: none;
   --radius: 0.5rem;
   --window-titlebar-height: 34px;
+  --window-control-width: 2.75rem;
   --background: #f7f7f7;
   --canvas: #fafafa;
   --foreground: #222222;
@@ -758,6 +759,17 @@
   overscroll-behavior: contain;
   padding: 14px 16px 20px;
   background: var(--canvas);
+}
+.app-dialog-overlay {
+  /* Leave the Windows close button outside the backdrop's hit area. */
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--window-control-width)) 0,
+    calc(100% - var(--window-control-width)) var(--window-titlebar-height),
+    100% var(--window-titlebar-height),
+    100% 100%,
+    0 100%
+  );
 }
 .app-dialog {
   display: flex;
