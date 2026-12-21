@@ -47,7 +47,7 @@ export function AppToolbar(props: Props) {
       <WindowTitlebar
         className="app-header"
         blocked={modalOpen || props.historyOpen}
-        closeDisabled={modalOpen || props.busy}
+        closeDisabled={props.busy}
         onClose={props.onExit}
         onError={props.onError}
         actions={

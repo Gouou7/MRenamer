@@ -24,7 +24,7 @@ const buttonVariants = cva(
       },
       size: {
         window:
-          "h-[33px] w-11 rounded-none p-0 focus-visible:ring-inset active:not-aria-[haspopup]:translate-y-0 [&_svg:not([class*='size-'])]:size-3.5",
+          "h-[33px] w-(--window-control-width) rounded-none p-0 focus-visible:ring-inset active:not-aria-[haspopup]:translate-y-0 [&_svg:not([class*='size-'])]:size-3.5",
         compact:
           "h-6 gap-1.5 rounded-[5px] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
         default:

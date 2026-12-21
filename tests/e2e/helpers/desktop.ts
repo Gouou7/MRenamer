@@ -294,6 +294,9 @@ export async function mockDesktop(
             win.__dialogCalls.push(args.options);
             return ["/fixtures"];
           }
+          if (command === "list_presets") {
+            return { entries: [], issues: [] };
+          }
           if (
             command === "scan_entries" ||
             command === "scan_folder_contents"

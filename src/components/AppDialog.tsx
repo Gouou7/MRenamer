@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { cn } from "cn";
@@ -35,10 +36,17 @@ export function AppDialog({
 }: Props) {
   const { t } = useTranslation();
   const close = t("close");
+  const windowsTitlebar = isTauri() && navigator.platform.startsWith("Win");
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // Keep focus inside the dialog while letting the close button receive clicks.
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      modal={windowsTitlebar ? "trap-focus" : true}
+    >
       <DialogContent
         className={cn("app-dialog", size === "sm" && "app-dialog-sm")}
+        overlayClassName={windowsTitlebar ? "app-dialog-overlay" : undefined}
         showCloseButton={false}
         finalFocus={finalFocus}
       >
