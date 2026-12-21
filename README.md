@@ -72,7 +72,7 @@ pnpm tauri dev
 
 ### 打包安装程序
 
-在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于 `src-tauri/target/release/bundle/` 下。
+在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于项目根目录的 `target/release/bundle/` 下。
 
 #### Windows
 

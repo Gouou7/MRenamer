@@ -6,7 +6,8 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 
 - 先遵循[构建准则](docs/构建准则.md)，不要修改该文档
 - 产品功能与使用方式见[README](README.md)，规则行为以Rust实现及测试为准
-- 使用pnpm，保留`pnpm-lock.yaml`、`src-tauri/Cargo.lock`及`skills-lock.json`
+- 使用pnpm，保留根目录的`pnpm-lock.yaml`、`Cargo.lock`及`skills-lock.json`
+- Cargo工作区位于仓库根目录，`src-tauri/`为桌面应用包，Rust构建产物位于根目录的`target/`
 - 应用版本由Git Tag生成，`package.json`、`src-tauri/Cargo.toml`和`src-tauri/tauri.conf.json`中的`0.0.0`仅作静态占位，不手工提升发布版本
 - 应用标识`dev.govo.mrenamer`与状态存储键保持稳定，避免更新后丢失历史或布局
 
@@ -89,8 +90,8 @@ pnpm test:e2e
 
 ```bash
 pnpm check:rust
-pnpm cargo fmt --manifest-path src-tauri/Cargo.toml --check
-pnpm cargo clippy --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
+pnpm cargo fmt --all --check
+pnpm cargo clippy --locked --workspace -- -D warnings
 ```
 
 目录处理变动需要覆盖父子目录、名称交换、大小写变化、执行失败恢复和重启后撤销。桌面插件或构建配置变动还需执行`pnpm tauri build --no-bundle`。
