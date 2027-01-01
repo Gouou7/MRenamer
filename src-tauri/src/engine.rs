@@ -1,4 +1,4 @@
-use crate::template::{self, FileTimes, Template, TemplateSnapshot};
+use crate::template::{self, FileTimes, TemplateSnapshot};
 use crate::{
     model::*,
     platform, rules,
@@ -57,6 +57,8 @@ impl MetadataStamp {
 pub struct Engine {
     pub entries: HashMap<String, FileEntry>,
     stamps: HashMap<String, (MetadataStamp, Fingerprint)>,
+    media_cache: HashMap<String, (Fingerprint, bool, bool, bool, crate::media::MediaMetadata)>,
+    video_time_local: bool,
     plan: Option<(StoredPlan, Vec<RenameStep>)>,
     pub journal: Journal,
 }
@@ -65,9 +67,15 @@ impl Engine {
         Self {
             entries: HashMap::new(),
             stamps: HashMap::new(),
+            media_cache: HashMap::new(),
+            video_time_local: false,
             plan: None,
             journal: Journal::open(recovery_path),
         }
+    }
+
+    pub fn set_video_time_local(&mut self, value: bool) {
+        self.video_time_local = value;
     }
     pub fn scan(
         &mut self,
@@ -230,18 +238,16 @@ impl Engine {
         selected: Vec<String>,
         rule_list: Vec<RenameRule>,
         revision: u64,
-        cancelled: &dyn Fn() -> bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<RenamePlan> {
         self.plan = None;
         let compiled = rules::compile(&rule_list)?;
-        let needs_created = compiled
-            .iter()
-            .filter_map(|r| r.template.as_ref())
-            .any(Template::needs_created);
-        let needs_modified = compiled
-            .iter()
-            .filter_map(|r| r.template.as_ref())
-            .any(Template::needs_modified);
+        let mut sources = template::DataSources::default();
+        for rule in compiled.iter().filter(|r| r.rule.enabled) {
+            if let Some(template) = rule.template.as_ref() {
+                sources.merge(template.required_sources());
+            }
+        }
         let mut snapshot = TemplateSnapshot::default();
         let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
         let mut ancestors = platform::AncestorChecker::default();
@@ -290,16 +296,20 @@ impl Engine {
                     if let Some(stored) = self.entries.get_mut(id) {
                         stored.fingerprint = Some(fp);
                     }
-                    if chosen.contains(entry.id.as_str()) && (needs_created || needs_modified) {
+                    if chosen.contains(entry.id.as_str())
+                        && (sources.created_time || sources.modified_time)
+                    {
                         let local =
                             |time| chrono::DateTime::<chrono::Local>::from(time).fixed_offset();
                         snapshot.files.insert(
                             entry.id.clone(),
                             FileTimes {
-                                created: needs_created
+                                created: sources
+                                    .created_time
                                     .then(|| metadata.created().ok().map(local))
                                     .flatten(),
-                                modified: needs_modified
+                                modified: sources
+                                    .modified_time
                                     .then(|| metadata.modified().ok().map(local))
                                     .flatten(),
                             },
@@ -313,6 +323,105 @@ impl Engine {
                 }
             }
             entries.push(entry);
+        }
+        if sources.any_media() {
+            let video_local = self.video_time_local;
+            let mut missing: Vec<(String, PathBuf, Fingerprint, bool, bool)> = Vec::new();
+            for entry in &entries {
+                if !chosen.contains(entry.id.as_str())
+                    || entry.kind != "file"
+                    || entry.error.is_some()
+                {
+                    continue;
+                }
+                let Some(fp) = entry.fingerprint.as_ref() else {
+                    continue;
+                };
+                if let Some((cached_fp, cached_local, has_media, has_audio, meta)) =
+                    self.media_cache.get(&entry.id)
+                {
+                    if cached_fp == fp
+                        && *cached_local == video_local
+                        && (!sources.media || *has_media)
+                        && (!sources.audio || *has_audio)
+                    {
+                        snapshot.media.insert(entry.id.clone(), meta.clone());
+                        continue;
+                    }
+                    let need_media = sources.media
+                        || (*has_media && cached_fp == fp && *cached_local == video_local);
+                    let need_audio = sources.audio
+                        || (*has_audio && cached_fp == fp && *cached_local == video_local);
+                    missing.push((
+                        entry.id.clone(),
+                        PathBuf::from(&entry.path),
+                        fp.clone(),
+                        need_media,
+                        need_audio,
+                    ));
+                } else {
+                    missing.push((
+                        entry.id.clone(),
+                        PathBuf::from(&entry.path),
+                        fp.clone(),
+                        sources.media,
+                        sources.audio,
+                    ));
+                }
+            }
+            if !missing.is_empty() {
+                use std::sync::atomic::{AtomicUsize, Ordering};
+                let next_idx = AtomicUsize::new(0);
+                let workers = missing.len().min(4);
+                let missing_ref = &missing;
+                let fetched: Vec<_> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = (0..workers)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                let mut parser = nom_exif::MediaParser::new();
+                                let mut out = Vec::new();
+                                loop {
+                                    if cancelled() {
+                                        break;
+                                    }
+                                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                                    if idx >= missing_ref.len() {
+                                        break;
+                                    }
+                                    let (id, path, fp, need_media, need_audio) = &missing_ref[idx];
+                                    let meta = crate::media::read_metadata(
+                                        path,
+                                        *need_media,
+                                        *need_audio,
+                                        video_local,
+                                        &mut parser,
+                                    );
+                                    out.push((
+                                        id.clone(),
+                                        fp.clone(),
+                                        *need_media,
+                                        *need_audio,
+                                        meta,
+                                    ));
+                                }
+                                out
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .flat_map(|handle| handle.join().unwrap_or_default())
+                        .collect()
+                });
+                if cancelled() {
+                    return Err(AppError::new("cancelled", ""));
+                }
+                for (id, fp, has_media, has_audio, meta) in fetched {
+                    snapshot.media.insert(id.clone(), meta.clone());
+                    self.media_cache
+                        .insert(id, (fp, video_local, has_media, has_audio, meta));
+                }
+            }
         }
         let (preview, steps) = calculate_compiled(
             &entries, &selected, &compiled, revision, &snapshot, cancelled,
@@ -749,6 +858,7 @@ fn calculate_compiled(
         let active = selected && e.error.is_none();
         let mut name = e.name.clone();
         let mut variable_error = None;
+        let mut notice = None;
         if active {
             for compiled in rule_list.iter().filter(|r| r.rule.enabled) {
                 let rule = &compiled.rule;
@@ -777,6 +887,11 @@ fn calculate_compiled(
                 } else {
                     None
                 };
+                if notice.is_none() {
+                    if let Some(part_notice) = expansion.as_ref().and_then(|x| x.notice.as_ref()) {
+                        notice = Some(part_notice.clone());
+                    }
+                }
                 let group = if matches!(
                     &rule.config,
                     RuleConfig::Number {
@@ -821,6 +936,7 @@ fn calculate_compiled(
             kind: e.kind.clone(),
             selected,
             status: "unchanged".into(),
+            notice: if error.is_none() { notice } else { None },
             error,
             error_params,
         });

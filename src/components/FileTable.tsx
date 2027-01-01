@@ -360,7 +360,9 @@ export function FileTable({
                         ? t(`variableReasons.${r.errorParams.reason}`)
                         : "",
                     })
-                  : undefined
+                  : r.notice
+                    ? t(`notices.${r.notice}`)
+                    : undefined
               }
             >
               <Icon data-icon="inline-start" />
@@ -371,7 +373,9 @@ export function FileTable({
                       ? t(`variableReasons.${r.errorParams.reason}`)
                       : "",
                   })
-                : t(r.status)}
+                : r.notice
+                  ? `${t(r.status)} · ${t(`notices.${r.notice}`)}`
+                  : t(r.status)}
             </Badge>
           );
         },

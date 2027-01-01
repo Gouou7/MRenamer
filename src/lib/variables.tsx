@@ -8,14 +8,29 @@ import {
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import catalog from "./variables.json";
 
-export type VariableDefinition = (typeof catalog)[number];
+export type VariableParamKind = "none" | "dateFormat" | "depth" | "width";
+
+export type VariableDefinition = {
+  name: string;
+  category: string;
+  labelKey: string;
+  descriptionKey: string;
+  example: string;
+  paramKind: VariableParamKind;
+  defaultParam?: string;
+};
+
 export const variableCategories = [
   "date",
   "name",
   "parent",
   "fileTime",
+  "media",
+  "audio",
 ] as const;
-const VariablesContext = createContext<VariableDefinition[]>(catalog);
+
+const defaultCatalog = catalog as VariableDefinition[];
+const VariablesContext = createContext<VariableDefinition[]>(defaultCatalog);
 
 export function VariableCatalogProvider({
   children,
@@ -24,7 +39,8 @@ export function VariableCatalogProvider({
   children: ReactNode;
   onError: (error: unknown) => void;
 }) {
-  const [variables, setVariables] = useState(catalog);
+  const [variables, setVariables] =
+    useState<VariableDefinition[]>(defaultCatalog);
   useEffect(() => {
     if (!isTauri()) return;
     let cancelled = false;

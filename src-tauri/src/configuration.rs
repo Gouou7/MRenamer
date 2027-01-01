@@ -9,6 +9,7 @@ use std::{
 
 pub type Values = BTreeMap<String, String>;
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
+pub const VIDEO_TIME_LOCAL_KEY: &str = "renamer.videoTimeLocal";
 const SETTINGS: &str = "settings";
 const UI: &str = "uiState";
 const VERSION: u32 = 1;
@@ -44,6 +45,7 @@ fn defaults(group: &str) -> Values {
         ("renamer.includeFolders", "true"),
         ("renamer.recursive", "false"),
         (RETENTION_KEY, "7d"),
+        (VIDEO_TIME_LOCAL_KEY, "false"),
     ]
     .into_iter()
     .map(|(k, v)| (k.into(), v.into()))
@@ -92,9 +94,10 @@ fn valid(group: &str, key: &str, value: &str) -> bool {
             "renamer.theme" => ["system", "light", "dark"].contains(&value),
             "renamer.language" => ["system", "zh-CN", "en"].contains(&value),
             RETENTION_KEY => Retention::parse(value).is_some(),
-            "renamer.includeFiles" | "renamer.includeFolders" | "renamer.recursive" => {
-                ["true", "false"].contains(&value)
-            }
+            "renamer.includeFiles"
+            | "renamer.includeFolders"
+            | "renamer.recursive"
+            | VIDEO_TIME_LOCAL_KEY => ["true", "false"].contains(&value),
             _ => false,
         };
     }

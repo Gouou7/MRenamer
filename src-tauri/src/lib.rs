@@ -21,6 +21,7 @@ mod fault;
 
 pub mod configuration;
 pub mod engine;
+pub mod media;
 pub mod model;
 pub mod platform;
 pub mod presets;
@@ -69,6 +70,13 @@ mod desktop {
             .get(RETENTION_KEY)
             .and_then(|value| Retention::parse(value));
         log.set_retention(retention.unwrap_or_default(), chrono::Utc::now());
+    }
+
+    fn apply_video_time_local(engine: &mut Engine, settings: &configuration::Values) {
+        let local = settings
+            .get(configuration::VIDEO_TIME_LOCAL_KEY)
+            .is_some_and(|value| value == "true");
+        engine.set_video_time_local(local);
     }
 
     fn start_log_cleanup(app: tauri::AppHandle, log: LogState) {
@@ -126,10 +134,12 @@ mod desktop {
     async fn load_configuration(
         state: tauri::State<'_, Arc<ConfigurationState>>,
         log: tauri::State<'_, LogState>,
+        engine: tauri::State<'_, State>,
         legacy: configuration::Values,
     ) -> Result<configuration::Snapshot> {
         let state = Arc::clone(state.inner());
         let log = Arc::clone(log.inner());
+        let engine = Arc::clone(&engine.engine);
         tauri::async_runtime::spawn_blocking(move || {
             let mut store = state
                 .store
@@ -146,6 +156,9 @@ mod desktop {
                 .lock()
                 .map_err(|e| AppError::new("configurationRead", e))?;
             apply_retention(&mut log, &snapshot.settings);
+            if let Ok(mut engine) = engine.lock() {
+                apply_video_time_local(&mut engine, &snapshot.settings);
+            }
             if let Some(issue) = state.window_issue.get() {
                 snapshot.issues.push(issue.clone());
             }
@@ -158,6 +171,7 @@ mod desktop {
     async fn save_configuration(
         state: tauri::State<'_, Arc<ConfigurationState>>,
         log: tauri::State<'_, LogState>,
+        engine: tauri::State<'_, State>,
         app: tauri::AppHandle,
         group: String,
         changes: std::collections::BTreeMap<String, Option<String>>,
@@ -165,6 +179,8 @@ mod desktop {
     ) -> Result<crate::configuration::Values> {
         let state = Arc::clone(state.inner());
         let log = Arc::clone(log.inner());
+        let engine_arc = Arc::clone(&engine.engine);
+        let preview_revision = Arc::clone(&engine.preview_revision);
         tauri::async_runtime::spawn_blocking(move || {
             let mut store = state
                 .store
@@ -173,15 +189,33 @@ mod desktop {
             let store = store
                 .as_mut()
                 .ok_or_else(|| AppError::new("configurationRead", "not initialized"))?;
-            if group != "settings" || !(reset || changes.contains_key(RETENTION_KEY)) {
+            let updates_retention =
+                group == "settings" && (reset || changes.contains_key(RETENTION_KEY));
+            let updates_video_time = group == "settings"
+                && (reset || changes.contains_key(configuration::VIDEO_TIME_LOCAL_KEY));
+            if !updates_retention && !updates_video_time {
                 return store.save(&group, changes, reset);
             }
-            let mut log = log
-                .lock()
-                .map_err(|e| AppError::new("configurationSave", e))?;
+            if updates_retention {
+                let mut log = log
+                    .lock()
+                    .map_err(|e| AppError::new("configurationSave", e))?;
+                let settings = store.save(&group, changes, reset)?;
+                apply_retention(&mut log, &settings);
+                emit_log_status(&app, &log);
+                if updates_video_time {
+                    preview_revision.fetch_add(1, Ordering::AcqRel);
+                    if let Ok(mut engine) = engine_arc.lock() {
+                        apply_video_time_local(&mut engine, &settings);
+                    }
+                }
+                return Ok(settings);
+            }
             let settings = store.save(&group, changes, reset)?;
-            apply_retention(&mut log, &settings);
-            emit_log_status(&app, &log);
+            preview_revision.fetch_add(1, Ordering::AcqRel);
+            if let Ok(mut engine) = engine_arc.lock() {
+                apply_video_time_local(&mut engine, &settings);
+            }
             Ok(settings)
         })
         .await

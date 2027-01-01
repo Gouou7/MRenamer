@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { FolderPlus, History, Settings2 } from "lucide-react";
+import { Film, FolderPlus, History, Settings2 } from "lucide-react";
 import { AppDialog } from "@/components/AppDialog";
 import {
   FieldGroup,
@@ -14,6 +14,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { logRetentionOptions, type Preferences } from "@/lib/preferences";
 import type { AppError } from "@/lib/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -185,6 +186,36 @@ export function SettingsDialog({
             </Field>
             <FieldDescription id="log-retention-description">
               {t("logRetentionDescription")}
+            </FieldDescription>
+          </FieldGroup>
+        </FieldSet>
+        <Separator />
+        <FieldSet className="settings-section">
+          <FieldLegend variant="label">
+            <span className="flex items-center gap-1.5">
+              <Film
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              {t("mediaSettings")}
+            </span>
+          </FieldLegend>
+          <FieldGroup className="settings-section-body">
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor="settings-video-time-local">
+                {t("videoTimeLocal")}
+              </FieldLabel>
+              <Switch
+                id="settings-video-time-local"
+                aria-describedby="video-time-local-description"
+                checked={preferences.videoTimeLocal}
+                onCheckedChange={(checked) =>
+                  onChange({ videoTimeLocal: checked })
+                }
+              />
+            </Field>
+            <FieldDescription id="video-time-local-description">
+              {t("videoTimeLocalDescription")}
             </FieldDescription>
           </FieldGroup>
         </FieldSet>

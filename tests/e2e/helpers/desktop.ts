@@ -145,6 +145,7 @@ export async function mockDesktop(
                     "renamer.includeFolders": "true",
                     "renamer.recursive": "false",
                     "renamer.logRetention": "7d",
+                    "renamer.videoTimeLocal": "false",
                   }
                 : {}
               : data[args.group];

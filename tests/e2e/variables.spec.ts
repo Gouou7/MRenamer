@@ -48,7 +48,7 @@ for (const language of ["zh-CN", "en"]) {
       await insert.focus();
       await insert.press("ArrowRight");
       const submenu = page.locator("[data-slot=context-menu-sub-content]");
-      await expect(submenu.getByRole("menuitem")).toHaveCount(23);
+      await expect(submenu.getByRole("menuitem")).toHaveCount(variables.length);
       await submenu.getByRole("menuitem", { name: /<Date>$/ }).click();
       await expect(field).toHaveValue("before_<Date>_after");
       await expect(field).toBeFocused();
@@ -69,7 +69,7 @@ for (const language of ["zh-CN", "en"]) {
         .hover();
       await expect(submenu).toBeVisible();
       const last = submenu.getByRole("menuitem", {
-        name: /<ModifiedDateTime>$/,
+        name: /<ReleaseYear>$/,
       });
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport();
@@ -86,7 +86,7 @@ for (const language of ["zh-CN", "en"]) {
         fullPage: true,
       });
       await last.click();
-      await expect(field).toHaveValue(/<ModifiedDateTime>/);
+      await expect(field).toHaveValue(/<ReleaseYear>/);
       await expect(page.getByRole("menu")).toHaveCount(0);
       await expect(field).toBeFocused();
       expect(
@@ -102,7 +102,7 @@ for (const language of ["zh-CN", "en"]) {
       const dialog = page.getByRole("dialog", { name, exact: true });
       const reference = dialog.locator(".variables-reference");
       await expect(reference).toBeVisible();
-      await expect(reference.locator("dt")).toHaveCount(23);
+      await expect(reference.locator("dt")).toHaveCount(variables.length);
       await expect(reference.locator("dt").first()).toContainText(
         zh ? "当前日期" : "Current date",
       );

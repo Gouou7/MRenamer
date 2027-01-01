@@ -151,10 +151,6 @@ export default function App() {
       ordered.filter((e) => selected.has(e.id) && !e.error).map((e) => e.id),
     [ordered, selected],
   );
-  const previewKey = useMemo(
-    () => JSON.stringify([ordered.map((e) => e.id), applicable, rules]),
-    [ordered, applicable, rules],
-  );
   const activeRule = rules.find((r) => r.id === active) ?? null;
   const recovery = history.find((h) =>
     ["recoveryNeeded", "running", "undoing"].includes(h.status),
@@ -184,7 +180,18 @@ export default function App() {
   }, [desktop]);
   const { preferences, updatePreferences } = usePreferences(report);
   useEffect(() => subscribeConfigurationErrors(report), [report]);
-  const { includeFiles, includeFolders, recursive } = preferences;
+  const { includeFiles, includeFolders, recursive, videoTimeLocal } =
+    preferences;
+  const previewKey = useMemo(
+    () =>
+      JSON.stringify([
+        ordered.map((e) => e.id),
+        applicable,
+        rules,
+        videoTimeLocal,
+      ]),
+    [ordered, applicable, rules, videoTimeLocal],
+  );
   useEffect(() => {
     void refreshHistory().catch(report);
   }, [refreshHistory, report]);

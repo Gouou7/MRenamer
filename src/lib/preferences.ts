@@ -24,6 +24,7 @@ export type Preferences = {
   includeFolders: boolean;
   recursive: boolean;
   logRetention: LogRetention;
+  videoTimeLocal: boolean;
 };
 const keys: Record<keyof Preferences, string> = {
   theme: "renamer.theme",
@@ -32,6 +33,7 @@ const keys: Record<keyof Preferences, string> = {
   includeFolders: "renamer.includeFolders",
   recursive: "renamer.recursive",
   logRetention: "renamer.logRetention",
+  videoTimeLocal: "renamer.videoTimeLocal",
 };
 
 function readPreferences(): Preferences {
@@ -45,6 +47,7 @@ function readPreferences(): Preferences {
     includeFolders: settingsStorage.getItem(keys.includeFolders) !== "false",
     recursive: settingsStorage.getItem(keys.recursive) === "true",
     logRetention: isLogRetention(logRetention) ? logRetention : "7d",
+    videoTimeLocal: settingsStorage.getItem(keys.videoTimeLocal) === "true",
   };
 }
 
@@ -61,6 +64,8 @@ function validatedPatch(input: Partial<Preferences>): Partial<Preferences> {
   if (typeof input.recursive === "boolean") patch.recursive = input.recursive;
   if (isLogRetention(input.logRetention))
     patch.logRetention = input.logRetention;
+  if (typeof input.videoTimeLocal === "boolean")
+    patch.videoTimeLocal = input.videoTimeLocal;
   return patch;
 }
 

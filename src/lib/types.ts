@@ -79,6 +79,7 @@ export type PreviewRow = {
   status: string;
   error: string | null;
   errorParams?: Record<string, string>;
+  notice?: string | null;
 };
 export type AppError = {
   code: string;

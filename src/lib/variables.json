@@ -4,160 +4,247 @@
     "category": "date",
     "labelKey": "variables.Date.label",
     "descriptionKey": "variables.Date.description",
-    "example": "2000-01-01"
+    "example": "2000-01-01",
+    "paramKind": "none"
   },
   {
     "name": "Time",
     "category": "date",
     "labelKey": "variables.Time.label",
     "descriptionKey": "variables.Time.description",
-    "example": "00-00-00"
+    "example": "00-00-00",
+    "paramKind": "none"
   },
   {
     "name": "DateTime",
     "category": "date",
     "labelKey": "variables.DateTime.label",
     "descriptionKey": "variables.DateTime.description",
-    "example": "2000-01-01_00-00-00"
+    "example": "2000-01-01_00-00-00",
+    "paramKind": "none"
   },
   {
     "name": "Year",
     "category": "date",
     "labelKey": "variables.Year.label",
     "descriptionKey": "variables.Year.description",
-    "example": "2000"
+    "example": "2000",
+    "paramKind": "none"
   },
   {
     "name": "Month",
     "category": "date",
     "labelKey": "variables.Month.label",
     "descriptionKey": "variables.Month.description",
-    "example": "01"
+    "example": "01",
+    "paramKind": "none"
   },
   {
     "name": "Day",
     "category": "date",
     "labelKey": "variables.Day.label",
     "descriptionKey": "variables.Day.description",
-    "example": "01"
+    "example": "01",
+    "paramKind": "none"
+  },
+  {
+    "name": "Now",
+    "category": "date",
+    "labelKey": "variables.Now.label",
+    "descriptionKey": "variables.Now.description",
+    "example": "2000-01-01_00-00-00",
+    "paramKind": "dateFormat",
+    "defaultParam": "YYYY-MM-DD_HH-mm-ss"
   },
   {
     "name": "Name",
     "category": "name",
     "labelKey": "variables.Name.label",
     "descriptionKey": "variables.Name.description",
-    "example": "report.tar.gz"
+    "example": "report.tar.gz",
+    "paramKind": "none"
   },
   {
     "name": "Stem",
     "category": "name",
     "labelKey": "variables.Stem.label",
     "descriptionKey": "variables.Stem.description",
-    "example": "report.tar"
+    "example": "report.tar",
+    "paramKind": "none"
   },
   {
     "name": "Ext",
     "category": "name",
     "labelKey": "variables.Ext.label",
     "descriptionKey": "variables.Ext.description",
-    "example": "gz"
+    "example": "gz",
+    "paramKind": "none"
   },
   {
     "name": "CName",
     "category": "name",
     "labelKey": "variables.CName.label",
     "descriptionKey": "variables.CName.description",
-    "example": "REPORT.tar.gz"
+    "example": "REPORT.tar.gz",
+    "paramKind": "none"
   },
   {
     "name": "CStem",
     "category": "name",
     "labelKey": "variables.CStem.label",
     "descriptionKey": "variables.CStem.description",
-    "example": "REPORT.tar"
+    "example": "REPORT.tar",
+    "paramKind": "none"
   },
   {
     "name": "CExt",
     "category": "name",
     "labelKey": "variables.CExt.label",
     "descriptionKey": "variables.CExt.description",
-    "example": "gz"
+    "example": "gz",
+    "paramKind": "none"
   },
   {
-    "name": "ParentDir",
+    "name": "Parent",
     "category": "parent",
-    "labelKey": "variables.ParentDir.label",
-    "descriptionKey": "variables.ParentDir.description",
-    "example": "photos"
+    "labelKey": "variables.Parent.label",
+    "descriptionKey": "variables.Parent.description",
+    "example": "photos",
+    "paramKind": "depth",
+    "defaultParam": "1"
   },
   {
-    "name": "ParentDir2",
-    "category": "parent",
-    "labelKey": "variables.ParentDir2.label",
-    "descriptionKey": "variables.ParentDir2.description",
-    "example": "projects"
-  },
-  {
-    "name": "ParentDir3",
-    "category": "parent",
-    "labelKey": "variables.ParentDir3.label",
-    "descriptionKey": "variables.ParentDir3.description",
-    "example": "archive"
-  },
-  {
-    "name": "ParentDir4",
-    "category": "parent",
-    "labelKey": "variables.ParentDir4.label",
-    "descriptionKey": "variables.ParentDir4.description",
-    "example": "work"
-  },
-  {
-    "name": "ParentDir5",
-    "category": "parent",
-    "labelKey": "variables.ParentDir5.label",
-    "descriptionKey": "variables.ParentDir5.description",
-    "example": "data"
-  },
-  {
-    "name": "CreatedDate",
+    "name": "Created",
     "category": "fileTime",
-    "labelKey": "variables.CreatedDate.label",
-    "descriptionKey": "variables.CreatedDate.description",
-    "example": "2000-01-01"
+    "labelKey": "variables.Created.label",
+    "descriptionKey": "variables.Created.description",
+    "example": "2000-01-01",
+    "paramKind": "dateFormat",
+    "defaultParam": "YYYY-MM-DD"
   },
   {
-    "name": "CreatedTime",
+    "name": "Modified",
     "category": "fileTime",
-    "labelKey": "variables.CreatedTime.label",
-    "descriptionKey": "variables.CreatedTime.description",
-    "example": "00-00-00"
+    "labelKey": "variables.Modified.label",
+    "descriptionKey": "variables.Modified.description",
+    "example": "2000-01-01",
+    "paramKind": "dateFormat",
+    "defaultParam": "YYYY-MM-DD"
   },
   {
-    "name": "CreatedDateTime",
-    "category": "fileTime",
-    "labelKey": "variables.CreatedDateTime.label",
-    "descriptionKey": "variables.CreatedDateTime.description",
-    "example": "2000-01-01_00-00-00"
+    "name": "Taken",
+    "category": "media",
+    "labelKey": "variables.Taken.label",
+    "descriptionKey": "variables.Taken.description",
+    "example": "2024-07-15",
+    "paramKind": "dateFormat",
+    "defaultParam": "YYYY-MM-DD"
   },
   {
-    "name": "ModifiedDate",
-    "category": "fileTime",
-    "labelKey": "variables.ModifiedDate.label",
-    "descriptionKey": "variables.ModifiedDate.description",
-    "example": "2000-01-01"
+    "name": "TakenOrModified",
+    "category": "media",
+    "labelKey": "variables.TakenOrModified.label",
+    "descriptionKey": "variables.TakenOrModified.description",
+    "example": "2024-07-15",
+    "paramKind": "dateFormat",
+    "defaultParam": "YYYY-MM-DD"
   },
   {
-    "name": "ModifiedTime",
-    "category": "fileTime",
-    "labelKey": "variables.ModifiedTime.label",
-    "descriptionKey": "variables.ModifiedTime.description",
-    "example": "00-00-00"
+    "name": "Camera",
+    "category": "media",
+    "labelKey": "variables.Camera.label",
+    "descriptionKey": "variables.Camera.description",
+    "example": "Apple iPhone 15 Pro",
+    "paramKind": "none"
   },
   {
-    "name": "ModifiedDateTime",
-    "category": "fileTime",
-    "labelKey": "variables.ModifiedDateTime.label",
-    "descriptionKey": "variables.ModifiedDateTime.description",
-    "example": "2000-01-01_00-00-00"
+    "name": "Width",
+    "category": "media",
+    "labelKey": "variables.Width.label",
+    "descriptionKey": "variables.Width.description",
+    "example": "4032",
+    "paramKind": "none"
+  },
+  {
+    "name": "Height",
+    "category": "media",
+    "labelKey": "variables.Height.label",
+    "descriptionKey": "variables.Height.description",
+    "example": "3024",
+    "paramKind": "none"
+  },
+  {
+    "name": "Duration",
+    "category": "media",
+    "labelKey": "variables.Duration.label",
+    "descriptionKey": "variables.Duration.description",
+    "example": "03-45",
+    "paramKind": "none"
+  },
+  {
+    "name": "Title",
+    "category": "audio",
+    "labelKey": "variables.Title.label",
+    "descriptionKey": "variables.Title.description",
+    "example": "Yesterday",
+    "paramKind": "none"
+  },
+  {
+    "name": "Artist",
+    "category": "audio",
+    "labelKey": "variables.Artist.label",
+    "descriptionKey": "variables.Artist.description",
+    "example": "The Beatles",
+    "paramKind": "none"
+  },
+  {
+    "name": "Album",
+    "category": "audio",
+    "labelKey": "variables.Album.label",
+    "descriptionKey": "variables.Album.description",
+    "example": "Help!",
+    "paramKind": "none"
+  },
+  {
+    "name": "AlbumArtist",
+    "category": "audio",
+    "labelKey": "variables.AlbumArtist.label",
+    "descriptionKey": "variables.AlbumArtist.description",
+    "example": "The Beatles",
+    "paramKind": "none"
+  },
+  {
+    "name": "Genre",
+    "category": "audio",
+    "labelKey": "variables.Genre.label",
+    "descriptionKey": "variables.Genre.description",
+    "example": "Rock",
+    "paramKind": "none"
+  },
+  {
+    "name": "Track",
+    "category": "audio",
+    "labelKey": "variables.Track.label",
+    "descriptionKey": "variables.Track.description",
+    "example": "03",
+    "paramKind": "width",
+    "defaultParam": "2"
+  },
+  {
+    "name": "Disc",
+    "category": "audio",
+    "labelKey": "variables.Disc.label",
+    "descriptionKey": "variables.Disc.description",
+    "example": "1",
+    "paramKind": "width",
+    "defaultParam": "1"
+  },
+  {
+    "name": "ReleaseYear",
+    "category": "audio",
+    "labelKey": "variables.ReleaseYear.label",
+    "descriptionKey": "variables.ReleaseYear.description",
+    "example": "1965",
+    "paramKind": "none"
   }
 ]

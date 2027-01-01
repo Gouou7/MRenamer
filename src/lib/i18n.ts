@@ -229,6 +229,13 @@ const zh = {
   presetLoadedMessage: "已加载预设「{{name}}」",
   presetAppendedMessage: "已追加预设「{{name}}」",
   presetIssuesWarning: "部分预设文件无法读取",
+  mediaSettings: "媒体",
+  videoTimeLocal: "视频时间按本地时间解释",
+  videoTimeLocalDescription:
+    "部分相机和手机将视频创建时间按本地时间写入；启用后不再按 UTC 换算",
+  notices: {
+    takenFallbackModified: "使用修改时间",
+  },
   errors: {
     historyClear: "无法清除操作记录",
     historyProtected: "执行中或待恢复的记录不能清除",
@@ -242,6 +249,7 @@ const zh = {
     windowControl: "无法操作窗口",
     templateSyntax: "变量格式无效 请使用<Date>，字面量尖括号使用<<和>>",
     unknownVariable: "未知变量<{{variable}}>",
+    invalidVariableParam: "变量<{{variable}}>的参数无效",
     variableUnavailable: "变量<{{variable}}>不可用 {{reason}}",
     io: "无法访问文件",
     recoveryJournal: "无法读取或更新恢复文件",
@@ -519,6 +527,13 @@ const en = {
   presetLoadedMessage: 'Loaded preset "{{name}}"',
   presetAppendedMessage: 'Appended preset "{{name}}"',
   presetIssuesWarning: "Some preset files could not be read",
+  mediaSettings: "Media",
+  videoTimeLocal: "Interpret video time as local",
+  videoTimeLocalDescription:
+    "Some cameras write video creation time as local time instead of UTC",
+  notices: {
+    takenFallbackModified: "Using modified time",
+  },
   errors: {
     historyClear: "Cannot clear history",
     historyProtected:
@@ -536,6 +551,7 @@ const en = {
     templateSyntax:
       "Invalid variable syntax Use <Date>, or << and >> for literal brackets",
     unknownVariable: "Unknown variable <{{variable}}>",
+    invalidVariableParam: "Invalid parameter for variable <{{variable}}>",
     variableUnavailable: "Variable <{{variable}}> is unavailable {{reason}}",
     io: "Cannot access the file",
     recoveryJournal: "Cannot read or update the recovery file",

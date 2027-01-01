@@ -11,6 +11,7 @@ fn snapshot(time: &str) -> TemplateSnapshot {
     TemplateSnapshot {
         now: DateTime::parse_from_rfc3339(time).unwrap(),
         files: HashMap::new(),
+        media: HashMap::new(),
     }
 }
 fn entry(name: &str) -> FileEntry {
@@ -70,7 +71,25 @@ fn catalog_and_parser_cover_every_variable_and_escape_once() {
             modified: Some(context.now),
         },
     );
-    assert_eq!(variables().len(), 23);
+    context.media.insert(
+        e.id.clone(),
+        renamer_lib::media::MediaMetadata {
+            taken: Some(context.now),
+            camera: Some("Apple iPhone 15 Pro".into()),
+            width: Some(4032),
+            height: Some(3024),
+            duration_secs: Some(225),
+            title: Some("Yesterday".into()),
+            artist: Some("The Beatles".into()),
+            album: Some("Help!".into()),
+            album_artist: Some("The Beatles".into()),
+            genre: Some("Rock".into()),
+            track: Some(3),
+            disc: Some(1),
+            release_year: Some(1965),
+        },
+    );
+    assert_eq!(variables().len(), 30);
     let mut unique = std::collections::HashSet::new();
     for variable in variables() {
         assert!(unique.insert(variable.name.to_lowercase()));
@@ -431,4 +450,148 @@ fn ten_thousand_variable_names_share_one_time_snapshot() {
         "2000-01-01_12-34-56_png_image9999.png"
     );
     println!("10000-row template preview: {:?}", started.elapsed());
+}
+
+#[test]
+fn variables_json_matches_rust_catalog() {
+    let json_text = include_str!("../../src/lib/variables.json");
+    let from_json: serde_json::Value = serde_json::from_str(json_text).unwrap();
+    let from_rust = serde_json::to_value(variables()).unwrap();
+    assert_eq!(from_json, from_rust);
+}
+
+#[test]
+fn legacy_aliases_expand_identically_and_stay_hidden() {
+    let names: std::collections::HashSet<_> =
+        variables().iter().map(|v| v.name.to_lowercase()).collect();
+    let e = entry("image.png");
+    let mut ctx = snapshot("2024-07-15T09:05:07+08:00");
+    ctx.files.insert(
+        e.id.clone(),
+        FileTimes {
+            created: Some(ctx.now),
+            modified: Some(ctx.now),
+        },
+    );
+    for (alias, canonical) in [
+        ("ParentDir", "Parent:1"),
+        ("ParentDir2", "Parent:2"),
+        ("ParentDir3", "Parent:3"),
+        ("ParentDir4", "Parent:4"),
+        ("ParentDir5", "Parent:5"),
+        ("CreatedDate", "Created:YYYY-MM-DD"),
+        ("CreatedTime", "Created:HH-mm-ss"),
+        ("CreatedDateTime", "Created:YYYY-MM-DD_HH-mm-ss"),
+        ("ModifiedDate", "Modified:YYYY-MM-DD"),
+        ("ModifiedTime", "Modified:HH-mm-ss"),
+        ("ModifiedDateTime", "Modified:YYYY-MM-DD_HH-mm-ss"),
+    ] {
+        assert!(
+            !names.contains(&alias.to_lowercase()),
+            "{alias} should stay hidden"
+        );
+        assert_eq!(
+            render(&format!("<{alias}>"), &e, "", &ctx).unwrap(),
+            render(&format!("<{canonical}>"), &e, "", &ctx).unwrap(),
+            "{alias}"
+        );
+        // Legacy aliases reject extra params.
+        assert_eq!(
+            Template::parse(&format!("<{alias}:2>")).unwrap_err().detail,
+            "invalidVariableParam"
+        );
+    }
+}
+
+#[test]
+fn parameterized_variables_date_tokens_and_utf16_error_spans() {
+    let e = entry("clip.mp4");
+    let mut ctx = snapshot("2026-01-05T09:03:07+08:00");
+    ctx.files.insert(
+        e.id.clone(),
+        FileTimes {
+            created: Some(ctx.now),
+            modified: Some(ctx.now),
+        },
+    );
+    ctx.media.insert(
+        e.id.clone(),
+        renamer_lib::media::MediaMetadata {
+            track: Some(7),
+            disc: Some(2),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        render("<Now:YYYYMMDD_HHmmss>", &e, "", &ctx).unwrap(),
+        "20260105_090307"
+    );
+    assert_eq!(
+        render("<Now:YY年M月D日 H点m分s秒>", &e, "", &ctx).unwrap(),
+        "26年1月5日 9点3分7秒"
+    );
+    // Colon in date format is sanitized for filename safety.
+    assert_eq!(
+        render("<Now:YYYY-MM-DD HH:mm>", &e, "", &ctx).unwrap(),
+        "2026-01-05 09_03"
+    );
+    assert_eq!(render("<Parent:2>", &e, "", &ctx).unwrap(), "projects");
+    assert_eq!(
+        render("<Track:3>_<Disc:2>", &e, "", &ctx).unwrap(),
+        "007_02"
+    );
+    assert_eq!(render("<Track>_<Disc>", &e, "", &ctx).unwrap(), "07_2");
+
+    // Invalid params
+    for bad in [
+        "<Date:YYYY>",
+        "<Now:>",
+        "<Now:xyz>",
+        "<Parent:0>",
+        "<Parent:65>",
+        "<Parent:abc>",
+        "<Track:0>",
+        "<Track:17>",
+    ] {
+        assert_eq!(
+            Template::parse(bad).unwrap_err().detail,
+            "invalidVariableParam",
+            "{bad}"
+        );
+    }
+
+    // UTF-16 span check with surrogate pair emoji prefix (len_utf16 == 2).
+    let input = "😀_<Unknown>";
+    let err = Template::parse(input).unwrap_err();
+    let params = err.params.unwrap();
+    assert_eq!(err.detail, "unknownVariable");
+    assert_eq!(params["variable"], "Unknown");
+    assert_eq!(params["start"], "3");
+    assert_eq!(params["end"], "12");
+}
+
+#[test]
+fn metadata_sanitization_replaces_illegal_filename_characters() {
+    assert_eq!(
+        sanitize_filename_fragment("  AC/DC: Live?*\"<>|\\..  "),
+        "AC_DC_ Live_______"
+    );
+    let e = entry("song.flac");
+    let mut ctx = snapshot("2026-01-01T00:00:00+08:00");
+    ctx.media.insert(
+        e.id.clone(),
+        renamer_lib::media::MediaMetadata {
+            artist: Some("AC/DC".into()),
+            title: Some("   /...  ".into()),
+            camera: Some("///".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(render("<Artist>", &e, "", &ctx).unwrap(), "AC_DC");
+    // Only illegal chars turned into '_' stays non-empty; whitespace-only becomes unavailable.
+    ctx.media.get_mut(&e.id).unwrap().camera = Some("   ...".into());
+    assert_eq!(
+        render("<Camera>", &e, "", &ctx).unwrap_err().code,
+        "variableUnavailable"
+    );
 }

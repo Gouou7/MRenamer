@@ -42,6 +42,32 @@ fn log_retention_defaults_to_seven_days_and_is_saved_natively() {
 }
 
 #[test]
+fn video_time_local_defaults_to_false_and_persists() {
+    let temp = common::tempdir().unwrap();
+    let mut store = Configuration::open(temp.path(), &Values::new()).unwrap();
+    assert_eq!(store.snapshot().settings["renamer.videoTimeLocal"], "false");
+    assert!(store
+        .save(
+            "settings",
+            changes(&[("renamer.videoTimeLocal", "maybe")]),
+            false
+        )
+        .is_err());
+    store
+        .save(
+            "settings",
+            changes(&[("renamer.videoTimeLocal", "true")]),
+            false,
+        )
+        .unwrap();
+    let reopened = Configuration::open(temp.path(), &Values::new()).unwrap();
+    assert_eq!(
+        reopened.snapshot().settings["renamer.videoTimeLocal"],
+        "true"
+    );
+}
+
+#[test]
 fn migration_preserves_keys_and_new_files_take_precedence_after_reopening() {
     let temp = common::tempdir().unwrap();
     let legacy = values(&[
