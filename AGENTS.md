@@ -20,6 +20,8 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 | `src/components/ui`              | 官方shadcn组件及项目内定制                 |
 | `src/lib`                        | 数据类型、翻译、列表排序和面板宽度记忆     |
 | `src-tauri/src/rules.rs`         | 纯规则计算和参数校验                       |
+| `src-tauri/src/template.rs`      | 变量注册表、模板解析/校验与安全日期格式化  |
+| `src-tauri/src/media.rs`         | 照片、视频与音频只读元数据提取             |
 | `src-tauri/src/engine.rs`        | 扫描、预览计划、重命名与恢复流程           |
 | `src-tauri/src/platform.rs`      | 不覆盖目标的平台文件操作                   |
 | `src-tauri/src/storage.rs`       | 会话历史和中断恢复记录                     |
@@ -48,6 +50,9 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 ## 文件操作约束
 
 - 规则按顺序处理，预览和执行使用同一Rust实现
+- 变量目录以 Rust `template::variables()` 为单一真源，`src/lib/variables.json` 仅供浏览器预览并通过测试校验一致
+- 媒体元数据（`nom-exif`、`lofty`）须保持只读、仅在规则引用且对象勾选时按需读取、最多 4 线程并发、按指纹与读取参数缓存并写入 `TemplateSnapshot` 供执行沿用；解析失败只影响单行且不得 panic
+- 新增 Tauri 命令须同步登记 `src-tauri/src/lib.rs`、`src-tauri/build.rs` 与 `src-tauri/capabilities/default.json`
 - 计划由后端持有，执行时提交计划标识，再次核对文件身份和目标占用
 - 文件名原子性是硬性约束。单项改名只能由原名直接变为预览名称。失败时必须保留原名和内容。执行、回滚和撤销均不得把用户对象移到中间名称、覆盖目标、删除对象或用复制代替改名
 - 单项因占用、权限或执行期间的目标冲突失败时，继续处理独立项。被失败项占住目标名的依赖项同样保留原名。操作记录、文本日志和撤销只包含实际成功的项目，并使用真实路径
