@@ -200,6 +200,7 @@ const zh = {
   recoveryHint: "恢复后可继续重命名",
   recover: "恢复操作",
   noHistory: "暂无操作记录",
+  noHistoryHint: "执行重命名后将在此显示本次会话的记录",
   running: "执行中",
   undone: "已撤销",
   rolledBack: "已恢复原名称",
@@ -232,7 +233,7 @@ const zh = {
   mediaSettings: "媒体",
   videoTimeLocal: "视频时间按本地时间解释",
   videoTimeLocalDescription:
-    "部分相机和手机将视频创建时间按本地时间写入；启用后不再按 UTC 换算",
+    "部分相机和手机将视频创建时间按本地时间写入，启用后不再按 UTC 换算",
   notices: {
     takenFallbackModified: "使用修改时间",
   },
@@ -497,6 +498,7 @@ const en = {
   recoveryHint: "Restore it before starting another rename",
   recover: "Recover",
   noHistory: "No operations yet",
+  noHistoryHint: "Rename batches from this session will appear here",
   running: "Running",
   undone: "Undone",
   rolledBack: "Rolled back",

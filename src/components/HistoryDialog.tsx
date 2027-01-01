@@ -1,11 +1,24 @@
 import { useTranslation } from "react-i18next";
-import { FileText, Minus, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import {
+  FileText,
+  History,
+  Minus,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+} from "lucide-react";
 import { cn } from "cn";
 import { AppDialog } from "@/components/AppDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import type { AppError, HistoryEntry, RenameLogStatus } from "@/lib/types";
 
 const canClearHistory = (entry: HistoryEntry) =>
@@ -45,7 +58,7 @@ export function HistoryDialog({
     <AppDialog
       open={open}
       onOpenChange={onOpenChange}
-      size="lg"
+      size="md"
       title={t("history")}
       description={t("sessionHistory")}
       finalFocus={() =>
@@ -102,8 +115,8 @@ export function HistoryDialog({
                 className={cn("history-item", isRecovery && "is-recovery")}
                 key={entry.id}
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Badge
                       variant={
                         isRecovery
@@ -120,41 +133,16 @@ export function HistoryDialog({
                       ) : null}
                       {t(isCompleted ? "historyCompleted" : entry.status)}
                     </Badge>
-                    <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+                    <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                       {t("historyItemCount", { count: entry.count })}
                     </span>
-                    <time dateTime={created.toISOString()}>
-                      {created.toLocaleString(i18n.language)}
-                    </time>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {entry.id === undoableId && (
-                      <Button
-                        size="sm"
-                        disabled={busy || !!recoveryIssue}
-                        onClick={() => onUndo(entry.id)}
-                      >
-                        <Undo2 data-icon="inline-start" />
-                        {t(
-                          entry.status === "completed"
-                            ? "undoRename"
-                            : "recover",
-                        )}
-                      </Button>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      title={
-                        deletable ? undefined : t("errors.historyProtected")
-                      }
-                      disabled={busy || !deletable}
-                      onClick={() => onClear(entry.id)}
-                    >
-                      <Trash2 data-icon="inline-start" />
-                      {t("clearHistoryEntry")}
-                    </Button>
-                  </div>
+                  <time
+                    dateTime={created.toISOString()}
+                    className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
+                  >
+                    {created.toLocaleString(i18n.language)}
+                  </time>
                 </div>
                 {entry.detail && (
                   <details>
@@ -174,14 +162,42 @@ export function HistoryDialog({
                     </ul>
                   </details>
                 )}
+                <div className="flex items-center justify-end gap-1.5">
+                  {entry.id === undoableId && (
+                    <Button
+                      size="compact"
+                      disabled={busy || !!recoveryIssue}
+                      onClick={() => onUndo(entry.id)}
+                    >
+                      <Undo2 data-icon="inline-start" />
+                      {t(
+                        entry.status === "completed" ? "undoRename" : "recover",
+                      )}
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="compact"
+                    title={deletable ? undefined : t("errors.historyProtected")}
+                    disabled={busy || !deletable}
+                    onClick={() => onClear(entry.id)}
+                  >
+                    <Trash2 data-icon="inline-start" />
+                    {t("clearHistoryEntry")}
+                  </Button>
+                </div>
               </article>
             );
           })}
         </div>
       ) : (
-        <Empty>
+        <Empty className="history-empty">
           <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <History />
+            </EmptyMedia>
             <EmptyTitle>{t("noHistory")}</EmptyTitle>
+            <EmptyDescription>{t("noHistoryHint")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}

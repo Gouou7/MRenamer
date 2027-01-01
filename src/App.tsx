@@ -107,6 +107,26 @@ export default function App() {
     "history" | "settings" | "variables" | "presets" | null
   >(null);
   const [presetFocusSave, setPresetFocusSave] = useState(false);
+  useEffect(() => {
+    const isMac = navigator.platform.startsWith("Mac");
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modifier = isMac
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+      if (
+        modifier &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.isComposing &&
+        (event.key === "," || event.code === "Comma")
+      ) {
+        event.preventDefault();
+        setOverlay("settings");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const revision = useRef(0);
   const nextPreview = useRef<(() => Promise<void>) | null>(null);
   const previewRunning = useRef(false);
@@ -837,6 +857,7 @@ export default function App() {
             onOpenChange={(open) => !open && setOverlay(null)}
             title={t("availableVariables")}
             description={t("variablesHelp")}
+            hideDescription
             finalFocus={() =>
               document.querySelector<HTMLButtonElement>("[data-settings-entry]")
             }

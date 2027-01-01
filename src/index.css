@@ -779,8 +779,8 @@
 .app-dialog.app-dialog-sm {
   width: min(360px, calc(100vw - 32px));
 }
-.app-dialog.app-dialog-lg {
-  width: min(660px, calc(100vw - 32px));
+.app-dialog.app-dialog-md {
+  width: min(480px, calc(100vw - 32px));
 }
 .app-dialog-header {
   flex-direction: row;
@@ -806,7 +806,7 @@
   border-bottom: 1px solid var(--border);
 }
 .app-dialog-subheader [data-slot="dialog-description"] {
-  font-size: 12px;
+  font-size: 11px;
 }
 .app-dialog-body {
   display: flex;
@@ -857,25 +857,36 @@
   border-radius: var(--radius-md);
   background: var(--card);
 }
+.app-dialog [data-slot="field-description"],
 .settings-content .settings-preference-label {
-  margin-bottom: 8px;
   font-size: 11px;
   font-weight: 400;
+  line-height: 1.5;
   color: var(--muted-foreground);
+}
+.settings-content .settings-preference-label {
+  margin-bottom: 8px;
+}
+.settings-section-body > [data-slot="field-description"] {
+  margin-top: -4px;
 }
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+.history-empty {
+  min-height: 200px;
+  padding-block: 32px;
 }
 .history-item pre,
 .history-item li {
   user-select: text;
 }
 .history-item {
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--dialog-card);
   display: flex;
   flex-direction: column;
@@ -1070,6 +1081,44 @@
   color: var(--muted-foreground);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+.variables-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--dialog-card);
+}
+.variables-guide li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+.variables-guide-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.variables-guide code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: 500;
 }
 .variables-toolbar {
   display: flex;

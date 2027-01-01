@@ -149,6 +149,10 @@ for (const language of ["zh-CN", "en"]) {
         .locator('[data-slot="field-label"]')
         .all())
         await expect(label).toHaveCSS("font-size", "12px");
+      for (const desc of await dialog
+        .locator('[data-slot="field-description"], .settings-preference-label')
+        .all())
+        await expect(desc).toHaveCSS("font-size", "11px");
       const selectRows = dialog
         .locator('[data-slot="field"]')
         .filter({ has: page.getByRole("combobox") });
@@ -246,3 +250,43 @@ test("language follows the system by default and after an explicit override", as
   await openSettings(page);
   await expect(language).toHaveValue("system");
 });
+
+test("Command+, opens settings on macOS and media description has no semicolon", async ({
+  page,
+}) => {
+  await mockDesktop(page, 0, "MacIntel");
+  await page.goto("/");
+  await page.getByRole("menuitem", { name: "编辑", exact: true }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "设置", exact: true }),
+  ).toContainText("⌘,");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+,");
+  const dialog = page.getByRole("dialog", { name: "设置", exact: true });
+  await expect(dialog).toBeVisible();
+  const mediaDesc = dialog.locator("#video-time-local-description");
+  await expect(mediaDesc).toContainText("，");
+  const text = (await mediaDesc.textContent()) ?? "";
+  expect(text).not.toContain("；");
+  expect(text).not.toContain(";");
+});
+
+for (const platform of ["Win32", "Linux x86_64"]) {
+  test(`Ctrl+, opens settings on ${platform}`, async ({ page }) => {
+    await mockDesktop(page, 0, platform);
+    await page.goto("/");
+    await page.getByRole("menuitem", { name: "编辑", exact: true }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "设置", exact: true }),
+    ).toContainText("Ctrl+,");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Meta+,");
+    await expect(
+      page.getByRole("dialog", { name: "设置", exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Control+,");
+    await expect(
+      page.getByRole("dialog", { name: "设置", exact: true }),
+    ).toBeVisible();
+  });
+}

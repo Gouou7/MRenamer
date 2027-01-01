@@ -69,19 +69,21 @@ for (const language of ["zh-CN", "en"]) {
         deleteRecord.locator('svg[data-icon="inline-start"]'),
       ).toHaveCount(1);
       await expect(undo).toHaveClass(/(?:^|\s)bg-primary(?:\s|$)/);
-      const [time, undoBounds, deleteBounds] = await firstRecord.evaluate(
-        (record) =>
-          Array.from(record.querySelectorAll("time, button"), (el) =>
-            el.getBoundingClientRect().toJSON(),
+      const [badge, time, undoBounds, deleteBounds] =
+        await firstRecord.evaluate((record) =>
+          Array.from(
+            record.querySelectorAll('[data-slot="badge"], time, button'),
+            (el) => el.getBoundingClientRect().toJSON(),
           ),
-      );
-      expect(undoBounds.left).toBeGreaterThan(time.right);
-      expect(deleteBounds.left).toBeGreaterThan(undoBounds.right);
-      expect(deleteBounds.top).toBeCloseTo(undoBounds.top, 0);
+        );
+      expect(time.left).toBeGreaterThan(badge.right);
       expect(time.top + time.height / 2).toBeCloseTo(
-        undoBounds.top + undoBounds.height / 2,
+        badge.top + badge.height / 2,
         0,
       );
+      expect(undoBounds.top).toBeGreaterThanOrEqual(time.bottom);
+      expect(deleteBounds.left).toBeGreaterThan(undoBounds.right);
+      expect(deleteBounds.top).toBeCloseTo(undoBounds.top, 0);
       await undo.focus();
       await page.keyboard.press("Tab");
       await expect(deleteRecord).toBeFocused();
@@ -109,7 +111,7 @@ for (const language of ["zh-CN", "en"]) {
       await expect(dialog).toBeVisible();
       const bounds = (await dialog.boundingBox())!;
       expect(bounds.x).toBeGreaterThan(0);
-      expect(bounds.width).toBeLessThan(760);
+      expect(bounds.width).toBeLessThanOrEqual(480);
       expect(bounds.y).toBeGreaterThan(0);
       expect(bounds.y + bounds.height).toBeLessThan(620);
       await page.screenshot({
@@ -214,6 +216,11 @@ for (const theme of ["light", "dark"]) {
     });
     await historyBtn.click();
     await assertDialogTreatment();
+    if (theme === "dark") {
+      await page.screenshot({
+        path: ".work/screenshots/history-dialog-empty-zh-CN-dark.png",
+      });
+    }
     await page
       .locator('[data-slot="dialog-overlay"]')
       .click({ position: { x: 24, y: 100 } });

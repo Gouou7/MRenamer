@@ -19,7 +19,7 @@ type Props = {
   title: string;
   description?: string;
   hideDescription?: boolean;
-  size?: "default" | "sm" | "lg";
+  size?: "default" | "sm" | "md";
   subheaderActions?: ReactNode;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   children: ReactNode;
@@ -50,7 +50,7 @@ export function AppDialog({
         className={cn(
           "app-dialog",
           size === "sm" && "app-dialog-sm",
-          size === "lg" && "app-dialog-lg",
+          size === "md" && "app-dialog-md",
         )}
         overlayClassName={windowsTitlebar ? "app-dialog-overlay" : undefined}
         showCloseButton={false}

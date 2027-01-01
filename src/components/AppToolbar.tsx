@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, History, LoaderCircle } from "lucide-react";
 import { appVersion } from "@/lib/version";
@@ -15,6 +15,7 @@ import {
   MenubarGroup,
   MenubarItem,
   MenubarSeparator,
+  MenubarShortcut,
 } from "@/components/ui/menubar";
 
 type Props = {
@@ -40,6 +41,10 @@ type Props = {
 export function AppToolbar(props: Props) {
   const { t } = useTranslation();
   const [aboutOpen, setAboutOpen] = useState(false);
+  const isMac = navigator.platform.startsWith("Mac");
+  useEffect(() => {
+    if (props.modalOpen) setAboutOpen(false);
+  }, [props.modalOpen]);
   const modalOpen = props.modalOpen || aboutOpen;
   return (
     <>
@@ -149,8 +154,14 @@ export function AppToolbar(props: Props) {
                 </MenubarGroup>
                 <MenubarSeparator />
                 <MenubarGroup>
-                  <MenubarItem onClick={props.onSettings}>
+                  <MenubarItem
+                    aria-keyshortcuts={isMac ? "Meta+," : "Control+,"}
+                    onClick={props.onSettings}
+                  >
                     {t("settings")}
+                    <MenubarShortcut aria-hidden="true">
+                      {isMac ? "⌘," : "Ctrl+,"}
+                    </MenubarShortcut>
                   </MenubarItem>
                 </MenubarGroup>
               </MenubarContent>

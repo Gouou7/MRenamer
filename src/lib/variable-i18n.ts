@@ -2,8 +2,17 @@ export const variableZh = {
   insertVariable: "插入变量",
   availableVariables: "可用变量",
   templateInputHelp: "可输入<Date>或<Modified:YYYYMMDD>等变量，或右键插入变量",
-  variablesHelp:
-    "适用于添加与补齐的内容和替换内容，变量名不区分大小写，支持<变量>和<变量:参数>两种写法。日期格式支持 YYYY/YY/MM/M/DD/D/HH/H/mm/m/ss/s。日期时间按本地时区在每次预览时统一取值，执行沿用预览值。<<和>>表示字面量尖括号。元数据中的非法文件名字符会自动替换为_。原有变量名如 ParentDir2、CreatedDate、ModifiedDateTime 继续可用。目录层数不足或信息不可用时，对应对象会标记错误。",
+  variablesHelp: "适用于添加与补齐的内容及替换内容，支持变量与参数写法",
+  variablesGuide: {
+    syntaxLabel: "写法",
+    syntax:
+      "用于添加与替换内容，支持 <变量> 与 <变量:参数>，不区分大小写；字面量尖括号写为 << 和 >>",
+    dateLabel: "日期",
+    date: "支持 YYYY/YY/MM/M/DD/D/HH/H/mm/m/ss/s，按本地时区在预览时取值并沿用至执行",
+    notesLabel: "处理",
+    notes:
+      "元数据非法字符自动替换为 _，兼容旧变量名；目录层数不足或信息缺失时标记错误",
+  },
   variableExample: "示例 {{example}}",
   textCut: "剪切",
   textCopy: "复制",
@@ -150,7 +159,17 @@ export const variableEn = {
   templateInputHelp:
     "Type variables such as <Date> or <Modified:YYYYMMDD>, or right-click to insert",
   variablesHelp:
-    "Available in Add and pad text and replacement text. Variable names are case-insensitive and support <Var> and <Var:Param>. Date formats support YYYY/YY/MM/M/DD/D/HH/H/mm/m/ss/s. Local date and time are captured once per preview and retained for execution. Use << and >> for literal angle brackets. Illegal filename characters in metadata values are replaced with _. Legacy names such as ParentDir2, CreatedDate and ModifiedDateTime remain supported. Missing ancestors or unavailable values mark the affected item as an error.",
+    "Available in Add and pad and Replace fields with variable and parameter syntax",
+  variablesGuide: {
+    syntaxLabel: "Syntax",
+    syntax:
+      "Use in Add and Replace fields as <Var> or <Var:Param> (case-insensitive); write << and >> for literal brackets",
+    dateLabel: "Dates",
+    date: "Supports YYYY/YY/MM/M/DD/D/HH/H/mm/m/ss/s in local time, captured on preview and reused on rename",
+    notesLabel: "Behavior",
+    notes:
+      "Invalid metadata characters become _, legacy names remain supported, and missing values mark an error",
+  },
   variableExample: "Example {{example}}",
   textCut: "Cut",
   textCopy: "Copy",

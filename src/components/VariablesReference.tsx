@@ -13,6 +13,19 @@ import {
 import { variableCategories, useVariables } from "@/lib/variables";
 import { useTemplateInsert } from "@/lib/template-insert";
 
+const GUIDE_TOKEN_PATTERN =
+  /(<[^>]+>|<<|>>|YYYY\/YY\/MM\/M\/DD\/D\/HH\/H\/mm\/m\/ss\/s|(?<=\s)_(?=[，,\s]))/g;
+
+function renderGuideText(text: string) {
+  return text.split(GUIDE_TOKEN_PATTERN).map((part, index) => {
+    if (!part) return null;
+    if (index % 2 === 1) {
+      return <code key={index}>{part}</code>;
+    }
+    return part;
+  });
+}
+
 export function VariablesReference({
   onInserted,
 }: {
@@ -47,11 +60,34 @@ export function VariablesReference({
     [filtered],
   );
 
+  const guideItems = [
+    {
+      label: t("variablesGuide.syntaxLabel"),
+      text: t("variablesGuide.syntax"),
+    },
+    {
+      label: t("variablesGuide.dateLabel"),
+      text: t("variablesGuide.date"),
+    },
+    {
+      label: t("variablesGuide.notesLabel"),
+      text: t("variablesGuide.notes"),
+    },
+  ];
+
   return (
     <section
       className="variables-reference"
       aria-label={t("availableVariables")}
     >
+      <ul className="variables-guide">
+        {guideItems.map((item) => (
+          <li key={item.label}>
+            <span className="variables-guide-tag">{item.label}</span>
+            <span>{renderGuideText(item.text)}</span>
+          </li>
+        ))}
+      </ul>
       <div className="variables-toolbar">
         <div className="relative flex items-center">
           <Search
