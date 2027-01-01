@@ -1,3 +1,24 @@
+#[cfg(test)]
+#[macro_use]
+mod fault_macros {
+    macro_rules! fault_point {
+        ($name:literal) => {
+            $crate::fault::hit($name);
+        };
+    }
+}
+
+#[cfg(not(test))]
+#[macro_use]
+mod fault_macros {
+    macro_rules! fault_point {
+        ($name:literal) => {};
+    }
+}
+
+#[cfg(test)]
+mod fault;
+
 pub mod configuration;
 pub mod engine;
 pub mod model;
@@ -19,7 +40,10 @@ mod desktop {
     };
     use std::{
         path::{Path, PathBuf},
-        sync::{Arc, Mutex, OnceLock},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc, Mutex, OnceLock,
+        },
         time::Duration,
     };
     use tauri::{Emitter, Manager};
@@ -29,7 +53,10 @@ mod desktop {
         .union(StateFlags::POSITION)
         .union(StateFlags::MAXIMIZED);
 
-    struct State(Arc<Mutex<Engine>>);
+    struct State {
+        engine: Arc<Mutex<Engine>>,
+        preview_revision: Arc<AtomicU64>,
+    }
     type LogState = Arc<Mutex<RenameLog>>;
     const LOG_STATUS_EVENT: &str = "rename-log-status";
 
@@ -266,7 +293,8 @@ mod desktop {
         contents: bool,
         recursive: bool,
     ) -> Result<Vec<FileEntry>> {
-        task(state.0.clone(), move |e| {
+        state.preview_revision.fetch_add(1, Ordering::AcqRel);
+        task(state.engine.clone(), move |e| {
             e.scan(paths, contents, recursive, &|p| {
                 let _ = app.emit("operation-progress", p);
             })
@@ -282,7 +310,8 @@ mod desktop {
         include_folders: bool,
         recursive: bool,
     ) -> Result<Vec<FileEntry>> {
-        task(state.0.clone(), move |e| {
+        state.preview_revision.fetch_add(1, Ordering::AcqRel);
+        task(state.engine.clone(), move |e| {
             e.scan_folder_contents(paths, include_files, include_folders, recursive, &|p| {
                 let _ = app.emit("operation-progress", p);
             })
@@ -297,8 +326,12 @@ mod desktop {
         rules: Vec<RenameRule>,
         revision: u64,
     ) -> Result<RenamePlan> {
-        task(state.0.clone(), move |e| {
-            e.preview(ids, selected, rules, revision)
+        let seq = state.preview_revision.fetch_add(1, Ordering::AcqRel) + 1;
+        let tracker = Arc::clone(&state.preview_revision);
+        task(state.engine.clone(), move |e| {
+            e.preview_cancellable(ids, selected, rules, revision, &|| {
+                tracker.load(Ordering::Acquire) != seq
+            })
         })
         .await
     }
@@ -309,8 +342,9 @@ mod desktop {
         app: tauri::AppHandle,
         plan_id: String,
     ) -> Result<ExecutionResult> {
+        state.preview_revision.fetch_add(1, Ordering::AcqRel);
         let log = Arc::clone(log.inner());
-        task(state.0.clone(), move |e| {
+        task(state.engine.clone(), move |e| {
             let entry = e.execute(&plan_id, &|p| {
                 let _ = app.emit("operation-progress", p);
             })?;
@@ -359,7 +393,7 @@ mod desktop {
 
     #[tauri::command]
     async fn list_history(state: tauri::State<'_, State>) -> Result<SessionHistory> {
-        task(state.0.clone(), move |e| {
+        task(state.engine.clone(), move |e| {
             Ok(SessionHistory {
                 entries: e.journal.history(),
                 recovery_issue: e.journal.issue().cloned(),
@@ -372,7 +406,7 @@ mod desktop {
         state: tauri::State<'_, State>,
         operation_id: Option<String>,
     ) -> Result<()> {
-        task(state.0.clone(), move |e| {
+        task(state.engine.clone(), move |e| {
             e.journal.clear_history(operation_id.as_deref())
         })
         .await
@@ -415,8 +449,9 @@ mod desktop {
         app: tauri::AppHandle,
         operation_id: String,
     ) -> Result<HistoryEntry> {
+        state.preview_revision.fetch_add(1, Ordering::AcqRel);
         let log = Arc::clone(log.inner());
-        task(state.0.clone(), move |e| {
+        task(state.engine.clone(), move |e| {
             let entry = e.undo(&operation_id, &|p| {
                 let _ = app.emit("operation-progress", p);
             })?;
@@ -488,7 +523,10 @@ mod desktop {
 
                 let data = app.path().local_data_dir()?.join(APP_SUBDIRECTORY);
                 let engine = Engine::open(&data.join(RECOVERY_FILE));
-                app.manage(State(Arc::new(Mutex::new(engine))));
+                app.manage(State {
+                    engine: Arc::new(Mutex::new(engine)),
+                    preview_revision: Arc::new(AtomicU64::new(0)),
+                });
                 let log = Arc::new(Mutex::new(RenameLog::new(data.join(LOG_FILE))));
                 app.manage(Arc::clone(&log));
                 start_log_cleanup(app.handle().clone(), log);

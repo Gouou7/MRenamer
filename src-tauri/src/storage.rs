@@ -217,6 +217,7 @@ impl Journal {
         let record = Record::Begin { operation };
         let bytes = encode(&record).map_err(|e| self.error(e))?;
         platform::write_atomic(&self.path, &bytes, false).map_err(|e| self.error(e.detail))?;
+        fault_point!("journal.after_begin_write");
         let Record::Begin { operation } = record else {
             unreachable!()
         };
@@ -311,6 +312,7 @@ impl Journal {
             return Err(self.error(e));
         }
         self.length += bytes.len() as u64;
+        fault_point!("journal.after_append");
         Ok(())
     }
 
@@ -426,6 +428,7 @@ impl Journal {
             self.session.push(operation);
         }
         self.finished_on_disk = true;
+        fault_point!("journal.before_remove_finished");
         let _ = self.remove_finished();
         Ok(entry)
     }

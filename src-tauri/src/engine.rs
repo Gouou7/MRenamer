@@ -21,8 +21,42 @@ enum RenameStep {
     Exchange(usize, usize),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MetadataStamp {
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(windows)]
+    attributes: u32,
+    #[cfg(windows)]
+    creation_time: u64,
+    #[cfg(windows)]
+    last_write_time: u64,
+}
+
+impl MetadataStamp {
+    fn from_metadata(m: &std::fs::Metadata) -> Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            Self {
+                size: m.len(),
+                modified: m.modified().ok(),
+                attributes: m.file_attributes(),
+                creation_time: m.creation_time(),
+                last_write_time: m.last_write_time(),
+            }
+        }
+        #[cfg(not(windows))]
+        Self {
+            size: m.len(),
+            modified: m.modified().ok(),
+        }
+    }
+}
+
 pub struct Engine {
     pub entries: HashMap<String, FileEntry>,
+    stamps: HashMap<String, (MetadataStamp, Fingerprint)>,
     plan: Option<(StoredPlan, Vec<RenameStep>)>,
     pub journal: Journal,
 }
@@ -30,6 +64,7 @@ impl Engine {
     pub fn open(recovery_path: &Path) -> Self {
         Self {
             entries: HashMap::new(),
+            stamps: HashMap::new(),
             plan: None,
             journal: Journal::open(recovery_path),
         }
@@ -98,8 +133,14 @@ impl Engine {
                 "unsupported"
             };
             let identity = if kind == "file" || kind == "directory" {
-                Some(fingerprint(&path)?)
+                let fp = fingerprint_with_metadata(&path, &metadata)?;
+                self.stamps.insert(
+                    key.clone(),
+                    (MetadataStamp::from_metadata(&metadata), fp.clone()),
+                );
+                Some(fp)
             } else {
+                self.stamps.remove(&key);
                 None
             };
             let id = key.clone();
@@ -180,6 +221,17 @@ impl Engine {
         rule_list: Vec<RenameRule>,
         revision: u64,
     ) -> Result<RenamePlan> {
+        self.preview_cancellable(ids, selected, rule_list, revision, &|| false)
+    }
+
+    pub fn preview_cancellable(
+        &mut self,
+        ids: Vec<String>,
+        selected: Vec<String>,
+        rule_list: Vec<RenameRule>,
+        revision: u64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<RenamePlan> {
         self.plan = None;
         let compiled = rules::compile(&rule_list)?;
         let needs_created = compiled
@@ -192,51 +244,79 @@ impl Engine {
             .any(Template::needs_modified);
         let mut snapshot = TemplateSnapshot::default();
         let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
-        let entries = ids
-            .iter()
-            .map(|id| {
-                let mut entry = self
-                    .entries
-                    .get(id)
-                    .cloned()
-                    .ok_or_else(|| AppError::new("stalePlan", id))?;
-                if entry.error.is_none() {
-                    let refresh = (|| -> Result<()> {
-                        platform::check_ancestors(Path::new(&entry.path))?;
-                        let metadata = std::fs::symlink_metadata(&entry.path)?;
-                        if metadata.is_dir() != (entry.kind == "directory")
-                            || metadata.is_file() != (entry.kind == "file")
-                        {
-                            return Err(AppError::new("stalePlan", &entry.path));
-                        }
-                        entry.fingerprint = Some(fingerprint(Path::new(&entry.path))?);
-                        if chosen.contains(entry.id.as_str()) && (needs_created || needs_modified) {
-                            let local =
-                                |time| chrono::DateTime::<chrono::Local>::from(time).fixed_offset();
-                            snapshot.files.insert(
-                                entry.id.clone(),
-                                FileTimes {
-                                    created: needs_created
-                                        .then(|| metadata.created().ok().map(local))
-                                        .flatten(),
-                                    modified: needs_modified
-                                        .then(|| metadata.modified().ok().map(local))
-                                        .flatten(),
-                                },
-                            );
-                        }
-                        Ok(())
-                    })();
-                    if let Err(error) = refresh {
-                        entry.error = Some(error.code);
-                        entry.fingerprint = None;
+        let mut ancestors = platform::AncestorChecker::default();
+        let mut entries = Vec::with_capacity(ids.len());
+        for (idx, id) in ids.iter().enumerate() {
+            if idx % 256 == 0 && cancelled() {
+                return Err(AppError::new("cancelled", ""));
+            }
+            let mut entry = self
+                .entries
+                .get(id)
+                .cloned()
+                .ok_or_else(|| AppError::new("stalePlan", id))?;
+            if entry.error.is_none() {
+                let path = Path::new(&entry.path);
+                let refresh = (|| -> Result<()> {
+                    ancestors.check_parents(path)?;
+                    let metadata = std::fs::symlink_metadata(path)?;
+                    if platform::is_link_metadata(&metadata) {
+                        return Err(AppError::new("unsupportedLink", &entry.path));
                     }
+                    if metadata.is_dir() != (entry.kind == "directory")
+                        || metadata.is_file() != (entry.kind == "file")
+                    {
+                        return Err(AppError::new("stalePlan", &entry.path));
+                    }
+                    let stamp = MetadataStamp::from_metadata(&metadata);
+                    let fp = if cfg!(windows) {
+                        if let Some((_, cached)) = self
+                            .stamps
+                            .get(&entry.id)
+                            .filter(|(prev, _)| prev == &stamp)
+                        {
+                            cached.clone()
+                        } else {
+                            let fresh = fingerprint_with_metadata(path, &metadata)?;
+                            self.stamps.insert(entry.id.clone(), (stamp, fresh.clone()));
+                            fresh
+                        }
+                    } else {
+                        let fresh = fingerprint_with_metadata(path, &metadata)?;
+                        self.stamps.insert(entry.id.clone(), (stamp, fresh.clone()));
+                        fresh
+                    };
+                    entry.fingerprint = Some(fp.clone());
+                    if let Some(stored) = self.entries.get_mut(id) {
+                        stored.fingerprint = Some(fp);
+                    }
+                    if chosen.contains(entry.id.as_str()) && (needs_created || needs_modified) {
+                        let local =
+                            |time| chrono::DateTime::<chrono::Local>::from(time).fixed_offset();
+                        snapshot.files.insert(
+                            entry.id.clone(),
+                            FileTimes {
+                                created: needs_created
+                                    .then(|| metadata.created().ok().map(local))
+                                    .flatten(),
+                                modified: needs_modified
+                                    .then(|| metadata.modified().ok().map(local))
+                                    .flatten(),
+                            },
+                        );
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = refresh {
+                    entry.error = Some(error.code);
+                    entry.fingerprint = None;
                 }
-                Ok(entry)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let (preview, steps) =
-            calculate_compiled(&entries, &selected, &compiled, revision, &snapshot)?;
+            }
+            entries.push(entry);
+        }
+        let (preview, steps) = calculate_compiled(
+            &entries, &selected, &compiled, revision, &snapshot, cancelled,
+        )?;
         self.plan = Some((
             StoredPlan {
                 preview: preview.clone(),
@@ -299,6 +379,7 @@ impl Engine {
             &plan.rules,
             plan.preview.revision,
             &plan.snapshot,
+            &|| false,
         )?;
         let op = Uuid::new_v4().to_string();
         let rows = &plan.preview.rows;
@@ -444,12 +525,14 @@ impl Engine {
             identity,
             exchanged_identity,
         )?;
+        fault_point!("move_step.after_prepare");
         *seq += 1;
         let moved = if exchanged_identity.is_some() {
             platform::exchange(from, to)
         } else {
             platform::rename_no_replace(from, to)
         };
+        fault_point!("move_step.after_fs_move");
         let error = match moved {
             Ok(()) if case_alias && !platform::has_exact_name(to)? => {
                 Some(AppError::new("atomicRenameUnavailable", to.display()))
@@ -463,6 +546,7 @@ impl Engine {
         }
         self.journal
             .applied_move(index, pinned.identity_at(to, identity)?)?;
+        fault_point!("move_step.after_applied");
         Ok(None)
     }
     fn restore(&mut self, progress: &dyn Fn(Progress)) -> Result<()> {
@@ -515,14 +599,17 @@ impl Engine {
             let target = Path::new(&s.to);
             let moved = needs_restore(s, Some(source), Some(target))?;
             self.journal.restore_intent(*seq)?;
+            fault_point!("restore.after_intent");
             if moved {
                 if s.exchanged_identity.is_some() {
                     platform::exchange(target, source)?;
+                    fault_point!("restore.after_fs_move");
                 } else {
                     let target_identity = s.target_identity();
                     let case_alias = has_identity(Some(source), target_identity);
                     let pinned = platform::RenameIdentity::pin(target, target_identity)?;
                     platform::rename_no_replace(target, source)?;
+                    fault_point!("restore.after_fs_move");
                     let restored_identity = pinned.identity_at(source, target_identity)?;
                     if (case_alias && !platform::has_exact_name(source)?)
                         || (restored_identity.is_none()
@@ -533,6 +620,7 @@ impl Engine {
                 }
             }
             self.journal.restored(*seq)?;
+            fault_point!("restore.after_restored");
             progress(Progress {
                 phase: "undo".into(),
                 done: i + 1,
@@ -636,7 +724,8 @@ pub fn calculate_with_context(
     snapshot: &TemplateSnapshot,
 ) -> Result<RenamePlan> {
     let compiled = rules::compile(rule_list)?;
-    calculate_compiled(entries, selected, &compiled, revision, snapshot).map(|(preview, _)| preview)
+    calculate_compiled(entries, selected, &compiled, revision, snapshot, &|| false)
+        .map(|(preview, _)| preview)
 }
 
 fn calculate_compiled(
@@ -645,12 +734,16 @@ fn calculate_compiled(
     rule_list: &[rules::CompiledRule],
     revision: u64,
     snapshot: &TemplateSnapshot,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(RenamePlan, Vec<RenameStep>)> {
     let chosen: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let mut counters: HashMap<(String, String), usize> = HashMap::new();
     let mut names = HashMap::new();
     let mut rows = Vec::new();
-    for e in entries {
+    for (idx, e) in entries.iter().enumerate() {
+        if idx % 256 == 0 && cancelled() {
+            return Err(AppError::new("cancelled", ""));
+        }
         let selected =
             chosen.contains(e.id.as_str()) && matches!(e.kind.as_str(), "file" | "directory");
         let active = selected && e.error.is_none();
@@ -812,7 +905,7 @@ fn calculate_compiled(
     let steps = if rows.iter().any(|row| row.selected && row.error.is_some()) {
         Vec::new()
     } else {
-        schedule_renames(&mut rows, &dependencies)
+        schedule_renames(entries, &mut rows, &dependencies)
     };
     for row in &mut rows {
         row.status = if row.error.is_some() {
@@ -844,7 +937,11 @@ fn calculate_compiled(
     ))
 }
 
-fn schedule_renames(rows: &mut [PreviewRow], dependencies: &[Option<usize>]) -> Vec<RenameStep> {
+fn schedule_renames(
+    entries: &[FileEntry],
+    rows: &mut [PreviewRow],
+    dependencies: &[Option<usize>],
+) -> Vec<RenameStep> {
     let mut groups = BTreeMap::new();
     for (index, row) in rows.iter().enumerate() {
         if row.selected && row.original_name != row.new_name {
@@ -860,38 +957,49 @@ fn schedule_renames(rows: &mut [PreviewRow], dependencies: &[Option<usize>]) -> 
     }
     let mut steps = Vec::new();
     let mut visited = vec![false; rows.len()];
-    for start in groups.into_values().flatten() {
-        let mut chain = Vec::new();
-        let mut next = Some(start);
-        while let Some(index) = next.filter(|&index| !visited[index]) {
-            visited[index] = true;
-            chain.push(index);
-            next = dependencies[index];
-        }
-        if let Some(cycle_start) = next.and_then(|index| chain.iter().position(|&i| i == index)) {
-            let cycle = &chain[cycle_start..];
-            match cycle {
-                &[a, b]
-                    if platform::ATOMIC_EXCHANGE
-                        && rows[a].new_name == rows[b].original_name
-                        && rows[b].new_name == rows[a].original_name =>
-                {
-                    steps.push(RenameStep::Exchange(a, b));
-                }
-                _ => {
-                    for &index in cycle {
-                        rows[index].error = Some("atomicRenameUnavailable".into());
+    let mut exchange_support: HashMap<PathBuf, bool> = HashMap::new();
+    for ((_, parent), group_indices) in groups {
+        for start in group_indices {
+            let mut chain = Vec::new();
+            let mut next = Some(start);
+            while let Some(index) = next.filter(|&index| !visited[index]) {
+                visited[index] = true;
+                chain.push(index);
+                next = dependencies[index];
+            }
+            if let Some(cycle_start) = next.and_then(|index| chain.iter().position(|&i| i == index))
+            {
+                let cycle = &chain[cycle_start..];
+                let can_exchange = *exchange_support
+                    .entry(parent.clone())
+                    .or_insert_with(|| platform::supports_exchange(&parent));
+                match cycle {
+                    &[a, b]
+                        if can_exchange
+                            && rows[a].new_name == rows[b].original_name
+                            && rows[b].new_name == rows[a].original_name
+                            && !matches!(
+                                (&entries[a].fingerprint, &entries[b].fingerprint),
+                                (Some(fa), Some(fb)) if fa.identity == fb.identity
+                            ) =>
+                    {
+                        steps.push(RenameStep::Exchange(a, b));
+                    }
+                    _ => {
+                        for &index in cycle {
+                            rows[index].error = Some("atomicRenameUnavailable".into());
+                        }
                     }
                 }
+                chain.truncate(cycle_start);
             }
-            chain.truncate(cycle_start);
+            steps.extend(
+                chain
+                    .into_iter()
+                    .rev()
+                    .map(|index| RenameStep::Move(index, dependencies[index])),
+            );
         }
-        steps.extend(
-            chain
-                .into_iter()
-                .rev()
-                .map(|index| RenameStep::Move(index, dependencies[index])),
-        );
     }
     steps
 }

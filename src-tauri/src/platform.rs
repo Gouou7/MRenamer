@@ -65,10 +65,7 @@ fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn is_link(path: &Path) -> bool {
-    let Ok(m) = std::fs::symlink_metadata(path) else {
-        return false;
-    };
+pub fn is_link_metadata(m: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -77,6 +74,42 @@ pub fn is_link(path: &Path) -> bool {
     #[cfg(not(windows))]
     {
         m.file_type().is_symlink()
+    }
+}
+
+pub fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| is_link_metadata(&m))
+}
+
+#[derive(Default)]
+pub(crate) struct AncestorChecker(std::collections::HashMap<std::path::PathBuf, bool>);
+
+impl AncestorChecker {
+    pub(crate) fn check_parents(&mut self, path: &Path) -> Result<()> {
+        let Some(parent) = path.parent() else {
+            return Ok(());
+        };
+        let mut pending = Vec::new();
+        let mut current = Some(parent);
+        while let Some(dir) = current {
+            if self.0.contains_key(dir) {
+                break;
+            }
+            pending.push(dir.to_path_buf());
+            current = dir.parent();
+        }
+        let mut safe = current.is_none_or(|dir| self.0[dir]);
+        for dir in pending.into_iter().rev() {
+            if safe && is_link(&dir) {
+                safe = false;
+            }
+            self.0.insert(dir, safe);
+        }
+        if safe {
+            Ok(())
+        } else {
+            Err(AppError::new("unsupportedLink", path.display()))
+        }
     }
 }
 pub fn check_ancestors(path: &Path) -> Result<()> {
@@ -133,6 +166,47 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> Result<()> {
 
 pub(crate) const ATOMIC_EXCHANGE: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
+pub fn supports_exchange(parent: &Path) -> bool {
+    if !ATOMIC_EXCHANGE {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        #[repr(C)]
+        struct VolumeInfo {
+            length: u32,
+            capabilities: libc::vol_capabilities_attr_t,
+        }
+        if let Ok(path) = CString::new(parent.as_os_str().as_bytes()) {
+            let mut attributes: libc::attrlist = unsafe { std::mem::zeroed() };
+            attributes.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+            attributes.volattr = libc::ATTR_VOL_CAPABILITIES | libc::ATTR_VOL_INFO;
+            let mut info: VolumeInfo = unsafe { std::mem::zeroed() };
+            if unsafe {
+                libc::getattrlist(
+                    path.as_ptr(),
+                    (&mut attributes as *mut libc::attrlist).cast(),
+                    (&mut info as *mut VolumeInfo).cast(),
+                    std::mem::size_of_val(&info),
+                    0,
+                )
+            } == 0
+            {
+                let mask = libc::VOL_CAP_INT_RENAME_SWAP;
+                if info.capabilities.valid[libc::VOL_CAPABILITIES_INTERFACES] & mask != 0 {
+                    return info.capabilities.capabilities[libc::VOL_CAPABILITIES_INTERFACES]
+                        & mask
+                        != 0;
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = parent;
+    ATOMIC_EXCHANGE
+}
+
 pub(crate) fn exchange(from: &Path, to: &Path) -> Result<()> {
     check_ancestors(from)?;
     check_ancestors(to)?;
@@ -144,16 +218,28 @@ pub(crate) fn exchange(from: &Path, to: &Path) -> Result<()> {
         to,
         rustix::fs::RenameFlags::EXCHANGE,
     )
-    .map_err(std::io::Error::from)?;
+    .map_err(|errno| match errno {
+        rustix::io::Errno::INVAL
+        | rustix::io::Errno::NOSYS
+        | rustix::io::Errno::NOTSUP
+        | rustix::io::Errno::OPNOTSUPP => AppError::new("atomicRenameUnavailable", from.display()),
+        _ => std::io::Error::from(errno).into(),
+    })?;
     #[cfg(target_os = "macos")]
     {
         use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let from = CString::new(from.as_os_str().as_bytes())
+        let from_c = CString::new(from.as_os_str().as_bytes())
             .map_err(|error| AppError::new("invalidName", error))?;
-        let to = CString::new(to.as_os_str().as_bytes())
+        let to_c = CString::new(to.as_os_str().as_bytes())
             .map_err(|error| AppError::new("invalidName", error))?;
-        if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } != 0 {
-            return Err(std::io::Error::last_os_error().into());
+        if unsafe { libc::renamex_np(from_c.as_ptr(), to_c.as_ptr(), libc::RENAME_SWAP) } != 0 {
+            let error = std::io::Error::last_os_error();
+            return Err(match error.raw_os_error() {
+                Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP | libc::EOPNOTSUPP) => {
+                    AppError::new("atomicRenameUnavailable", from.display())
+                }
+                _ => error.into(),
+            });
         }
     }
     if !ATOMIC_EXCHANGE {

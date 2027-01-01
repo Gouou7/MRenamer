@@ -40,8 +40,15 @@ pub struct Fingerprint {
     pub size: u64,
     pub modified: String,
 }
-pub fn fingerprint(path: &Path) -> Result<Fingerprint> {
-    let m = std::fs::symlink_metadata(path)?;
+pub fn fingerprint_with_metadata(path: &Path, m: &std::fs::Metadata) -> Result<Fingerprint> {
+    #[cfg(unix)]
+    let identity = if !crate::platform::is_link_metadata(m) {
+        use std::os::unix::fs::MetadataExt;
+        format!("{:?}", file_id::FileId::new_inode(m.dev(), m.ino()))
+    } else {
+        format!("{:?}", file_id::get_file_id(path)?)
+    };
+    #[cfg(not(unix))]
     let identity = format!("{:?}", file_id::get_file_id(path)?);
     Ok(Fingerprint {
         identity,
@@ -53,6 +60,11 @@ pub fn fingerprint(path: &Path) -> Result<Fingerprint> {
             .as_nanos()
             .to_string(),
     })
+}
+
+pub fn fingerprint(path: &Path) -> Result<Fingerprint> {
+    let m = std::fs::symlink_metadata(path)?;
+    fingerprint_with_metadata(path, &m)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

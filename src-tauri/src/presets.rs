@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn save_list_load_overwrite_and_delete_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir_in(dunce::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
         let saved = save_preset(
             dir.path(),
             "照片整理",
@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_rules_and_preserves_corrupted_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir_in(dunce::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
         let invalid_rule = PresetRule {
             enabled: true,
             scope: "stem".into(),

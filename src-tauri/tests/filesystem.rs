@@ -806,3 +806,92 @@ fn target_taken_during_batch_leaves_only_that_file_unchanged() {
     assert_eq!(fs::read_to_string(occupied).unwrap(), "external");
     assert_eq!(e.journal.history()[0].status, "completed");
 }
+
+#[test]
+fn three_way_cycle_and_hardlink_exchange_are_rejected_in_preview() {
+    // 3-way cycle: abc.txt -> bca.txt -> cab.txt -> abc.txt
+    let t = tempdir().unwrap();
+    let names = ["abc.txt", "bca.txt", "cab.txt"];
+    for (i, name) in names.iter().enumerate() {
+        fs::write(t.path().join(name), format!("content-{i}")).unwrap();
+    }
+    let mut e = Engine::open(&t.path().join("rename-recovery.jsonl"));
+    let entries = e
+        .scan(
+            names
+                .iter()
+                .map(|n| t.path().join(n).to_str().unwrap().into())
+                .collect(),
+            false,
+            false,
+            &noop,
+        )
+        .unwrap();
+    let rotate_left_one = RenameRule {
+        id: "rotate".into(),
+        enabled: true,
+        scope: "stem".into(),
+        config: RuleConfig::Move {
+            selection: Selection {
+                mode: "range".into(),
+                index: 1,
+                length: 1,
+                ..Default::default()
+            },
+            distance: 2,
+            left: false,
+        },
+    };
+    let ids: Vec<_> = entries.iter().map(|entry| entry.id.clone()).collect();
+    let plan = e
+        .preview(ids.clone(), ids, vec![rotate_left_one], 0)
+        .unwrap();
+    assert_eq!(plan.conflicts, 3);
+    assert!(plan
+        .rows
+        .iter()
+        .all(|row| row.error.as_deref() == Some("atomicRenameUnavailable")));
+    assert!(e.execute(&plan.id, &noop).is_err());
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(
+            fs::read_to_string(t.path().join(name)).unwrap(),
+            format!("content-{i}")
+        );
+    }
+
+    // 2-way hardlink swap: ab.txt <-> ba.txt pointing to the same inode/file ID
+    let t2 = tempdir().unwrap();
+    let a = t2.path().join("ab.txt");
+    let b = t2.path().join("ba.txt");
+    fs::write(&a, "shared-hardlink").unwrap();
+    fs::hard_link(&a, &b).unwrap();
+    let mut e2 = Engine::open(&t2.path().join("rename-recovery.jsonl"));
+    let entries = e2
+        .scan(
+            vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
+            false,
+            false,
+            &noop,
+        )
+        .unwrap();
+    let swap = RenameRule {
+        id: "swap".into(),
+        enabled: true,
+        scope: "stem".into(),
+        config: RuleConfig::Move {
+            selection: Selection::default(),
+            distance: 1,
+            left: false,
+        },
+    };
+    let ids: Vec<_> = entries.iter().map(|entry| entry.id.clone()).collect();
+    let plan = e2.preview(ids.clone(), ids, vec![swap], 0).unwrap();
+    assert_eq!(plan.conflicts, 2);
+    assert!(plan
+        .rows
+        .iter()
+        .all(|row| row.error.as_deref() == Some("atomicRenameUnavailable")));
+    assert!(e2.execute(&plan.id, &noop).is_err());
+    assert_eq!(fs::read_to_string(&a).unwrap(), "shared-hardlink");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "shared-hardlink");
+}
