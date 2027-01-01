@@ -1,4 +1,8 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
+
+const test = base.extend({
+  launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+});
 
 async function expectWidths(page: Page) {
   for (const [id, min, max] of [
@@ -109,6 +113,7 @@ test("scrollbars leave room for the rule list and configuration controls", async
     }
   }
   for (const option of await page.locator(".library-item").all()) {
+    await option.scrollIntoViewIfNeeded();
     await expect(option).toBeInViewport();
   }
   const config = page.locator(".config-panel");

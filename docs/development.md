@@ -44,13 +44,13 @@ pnpm tauri dev
 
 ### GitHub Actions 自动发布
 
-推送新建的 `vMAJOR.MINOR.PATCH` Tag 会触发 GitHub Actions 的 Release 工作流，构建并在全部上传校验通过后自动公开以下四个安装包：
+推送新建的 `vMAJOR.MINOR.PATCH` Tag 会触发 GitHub Actions 的 Release 工作流。该工作流先对 Tag 指向的提交运行完整 CI，全部检查通过后开始打包。以下四个安装包均上传并通过校验后，GitHub Release 自动公开：
 
 - `macOS arm64`（`.dmg`）
 - `Linux x86_64`（`.deb`、`.rpm`）
 - `Windows x64`（`*-setup.exe`）
 
-也可在 GitHub Actions 中手动运行 Release 工作流试打包，完成后从该次运行页面下载构建产物。
+也可在 GitHub Actions 中手动运行 Release 工作流直接试打包，从该次运行页面下载构建产物。
 
 ### 本地打包
 

@@ -44,13 +44,13 @@ To investigate startup delays in the desktop dev build, open the WebView DevTool
 
 ### Automated Releases via GitHub Actions
 
-Pushing a new `vMAJOR.MINOR.PATCH` tag triggers the GitHub Actions Release workflow, which builds, verifies, uploads, and publishes the following four installers:
+Pushing a new `vMAJOR.MINOR.PATCH` tag triggers the GitHub Actions Release workflow. It runs the full CI suite on the tagged commit and starts packaging only after every check passes. The GitHub Release becomes public once all four installers have been uploaded and verified:
 
 - `macOS arm64` (`.dmg`)
 - `Linux x86_64` (`.deb`, `.rpm`)
 - `Windows x64` (`*-setup.exe`)
 
-You can also trigger the Release workflow manually in GitHub Actions for a dry-run build and download the artifacts from that workflow run.
+You can also trigger the Release workflow manually in GitHub Actions to build the installers directly and download the artifacts from that run.
 
 ### Local Packaging
 

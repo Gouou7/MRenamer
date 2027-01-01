@@ -408,9 +408,9 @@ test("inline autocomplete inserts parameterized variables and live validation fl
   await expect(listbox.getByRole("option")).toContainText(["<Modified>"]);
   await field.press("Enter");
   await expect(field).toHaveValue("<Modified:>");
-  expect(
-    await field.evaluate((el: HTMLInputElement) => el.selectionStart),
-  ).toBe(10);
+  await expect
+    .poll(() => field.evaluate((el: HTMLInputElement) => el.selectionStart))
+    .toBe(10);
   await field.type("YYYYMMDD");
   await expect(field).toHaveValue("<Modified:YYYYMMDD>");
   await field.fill("<TYPO>");

@@ -219,10 +219,9 @@ pub(crate) fn exchange(from: &Path, to: &Path) -> Result<()> {
         rustix::fs::RenameFlags::EXCHANGE,
     )
     .map_err(|errno| match errno {
-        rustix::io::Errno::INVAL
-        | rustix::io::Errno::NOSYS
-        | rustix::io::Errno::NOTSUP
-        | rustix::io::Errno::OPNOTSUPP => AppError::new("atomicRenameUnavailable", from.display()),
+        rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP => {
+            AppError::new("atomicRenameUnavailable", from.display())
+        }
         _ => std::io::Error::from(errno).into(),
     })?;
     #[cfg(target_os = "macos")]

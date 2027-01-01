@@ -47,9 +47,18 @@ jobs:
             echo "package=$(jq -r .packageVersion <<< "$version")"
           } >> "$GITHUB_OUTPUT"
 
+  ci:
+    name: Check release commit
+    if: github.event_name == 'push'
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: Build ${{ matrix.platform }}
-    needs: version
+    needs: [version, ci]
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' &&
+          (github.event_name == 'workflow_dispatch' || needs.ci.result == 'success') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -59,7 +68,7 @@ jobs:
           - platform: macos-arm64
             runner: macos-15
             target: aarch64-apple-darwin
-            bundles: dmg
+            bundles: app,dmg
             signing-identity: "-"
           - platform: linux-x86_64
             runner: ubuntu-22.04
@@ -117,6 +126,10 @@ jobs:
           shopt -s nullglob
           IFS=, read -ra formats <<< "$BUNDLES"
           for format in "${formats[@]}"; do
+            # Keep the .app for signature verification. Distribute only the DMG.
+            if [[ "$format" == app ]]; then
+              continue
+            fi
             extension=".$format"
             if [[ "$format" == nsis ]]; then
               extension="-setup.exe"
@@ -175,7 +188,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     if: github.event_name == 'push' && github.event.created && !github.event.deleted
-    needs: [version, build]
+    needs: [version, ci, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

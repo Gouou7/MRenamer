@@ -176,7 +176,7 @@ export function VariablesReference({
                           }}
                         >
                           <Plus data-icon="inline-start" />
-                          {t("insert")}
+                          {t("insertVariableAction")}
                         </Button>
                       )}
                     </div>

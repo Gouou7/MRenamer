@@ -27,7 +27,7 @@ export const variableZh = {
   dateFormatPresets: "常用日期格式",
   searchVariablesPlaceholder: "搜索变量名称、代码或说明",
   allVariableCategories: "全部",
-  insert: "插入",
+  insertVariableAction: "插入",
   openVariablesPanel: "浏览变量",
   variableCategories: {
     date: "日期与时间",
@@ -184,7 +184,7 @@ export const variableEn = {
   dateFormatPresets: "Common date formats",
   searchVariablesPlaceholder: "Search variable name, code, or description",
   allVariableCategories: "All",
-  insert: "Insert",
+  insertVariableAction: "Insert",
   openVariablesPanel: "Browse variables",
   variableCategories: {
     date: "Date and time",

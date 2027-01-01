@@ -196,6 +196,7 @@ export function TemplateField({
   const { t } = useTranslation();
   const variables = useVariables();
   const insertBridge = useTemplateInsert();
+  const clearInsertTarget = insertBridge?.clearTarget;
   const id = useId();
   const listId = `${id}-autocomplete`;
   const input = useRef<HTMLInputElement>(null);
@@ -258,41 +259,35 @@ export function TemplateField({
     restoreSelection(caret);
   };
 
-  const targetRef = useRef({
-    insert: (snippet: string, caretOffsetFromEnd = 0) => {
-      replaceSelection(snippet, caretOffsetFromEnd);
-    },
-  });
+  const targetRef = useRef({ insert: replaceSelection });
   useLayoutEffect(() => {
-    targetRef.current = {
-      insert: (snippet: string, caretOffsetFromEnd = 0) => {
-        const element = input.current;
-        if (element) {
-          const start =
-            selection.current.value === latestValue.current
-              ? selection.current.start
-              : latestValue.current.length;
-          const end =
-            selection.current.value === latestValue.current
-              ? selection.current.end
-              : latestValue.current.length;
-          selection.current = {
-            start,
-            end,
-            value: latestValue.current,
-          };
-        }
-        replaceSelection(snippet, caretOffsetFromEnd);
-      },
+    targetRef.current.insert = (snippet, caretOffsetFromEnd = 0) => {
+      const element = input.current;
+      if (element) {
+        const start =
+          selection.current.value === latestValue.current
+            ? selection.current.start
+            : latestValue.current.length;
+        const end =
+          selection.current.value === latestValue.current
+            ? selection.current.end
+            : latestValue.current.length;
+        selection.current = {
+          start,
+          end,
+          value: latestValue.current,
+        };
+      }
+      replaceSelection(snippet, caretOffsetFromEnd);
     };
   });
 
   useEffect(() => {
     const target = targetRef.current;
     return () => {
-      insertBridge?.clearTarget(target);
+      clearInsertTarget?.(target);
     };
-  }, [insertBridge]);
+  }, [clearInsertTarget]);
 
   // Debounced Rust template validation in desktop mode.
   useEffect(() => {
