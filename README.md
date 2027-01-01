@@ -11,6 +11,14 @@
 - 名称冲突检查、操作记录、撤销和中断恢复
 - macOS和Windows支持跟随系统强调色，未读取到时使用`#3478F7`。
 
+## 下载与安装
+
+在 [GitHub Releases](https://github.com/gouou7/MRenamer/releases) 下载对应的安装包：
+
+- macOS（Apple Silicon）使用 `.dmg`。应用使用临时签名，首次打开时可能需要在「隐私与安全性」中确认。
+- Linux（x86_64）在 Debian、Ubuntu 等系统使用 `.deb`，在 Fedora 等系统使用 `.rpm`。可分别通过 `sudo apt install ./文件名.deb` 或 `sudo dnf install ./文件名.rpm` 安装。
+- Windows（x64）使用 `*-setup.exe`。安装程序暂未签名，可能出现 SmartScreen 提示。
+
 ## 使用
 
 使用示例：
@@ -84,6 +92,8 @@ pnpm tauri dev
 排查桌面开发版启动延迟时，在 WebView 开发者工具的控制台查看 `[MRenamer startup]`，可对照 Vite 首次响应、页面加载和 React 挂载的耗时。
 
 ### 打包安装程序
+
+推送新建的 `vMAJOR.MINOR.PATCH` Tag 会触发 GitHub Actions 的 Release 工作流，四个安装包上传成功后自动公开版本。可在 Actions 中手动运行 Release 工作流试打包，完成后从该次运行下载产物。
 
 在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于项目根目录的 `target/release/bundle/` 下。
 

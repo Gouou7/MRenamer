@@ -7,6 +7,7 @@
 - 支持 `<变量:参数>` 语法与自定义日期格式（如 `<Modified:YYYYMMDD>`、`<Parent:2>`、`<Track:2>`）。
 - 新增照片、视频和音频元数据变量（`<Taken>`、`<TakenOrModified>`、`<Camera>`、`<Width>`、`<Height>`、`<Duration>` 以及标题、艺术家、专辑、曲目编号、碟号、发行年份等），并在设置中新增「视频时间按本地时间解释」选项。
 - 变量输入框支持 `<` 实时补全、语法高亮、即时校验、日期格式快捷选择和当前文件实时示例；可用变量面板支持搜索、分类筛选和点击插入。
+- GitHub Releases 提供 macOS arm64 的 DMG、Linux x86_64 的 DEB 和 RPM，以及 Windows x64 的 EXE 安装包。
 
 ### 更改
 

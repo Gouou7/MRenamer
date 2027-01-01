@@ -1,0 +1,250 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      display: ${{ steps.version.outputs.display }}
+      package: ${{ steps.version.outputs.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Resolve build version
+        id: version
+        run: |
+          version=$(node scripts/version.ts --json)
+          display=$(jq -r .displayVersion <<< "$version")
+
+          if [[ "$GITHUB_EVENT_NAME" == push && "$display" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match the resolved version $display"
+            exit 1
+          fi
+
+          {
+            echo "commit=$(jq -r .commit <<< "$version")"
+            echo "display=$display"
+            echo "package=$(jq -r .packageVersion <<< "$version")"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundles: dmg
+            signing-identity: "-"
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+    env:
+      TARGET: ${{ matrix.target }}
+      BUNDLES: ${{ matrix.bundles }}
+      PACKAGE_VERSION: ${{ needs.version.outputs.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build installers
+        env:
+          EXPECTED_VERSION: ${{ needs.version.outputs.display }}
+          APPLE_SIGNING_IDENTITY: ${{ matrix.signing-identity }}
+        run: |
+          actual_version=$(node scripts/version.ts)
+          if [[ "$actual_version" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Expected version $EXPECTED_VERSION, resolved $actual_version"
+            exit 1
+          fi
+          pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+      - name: Collect installers
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir release-assets
+          bundle_dir="target/$TARGET/release/bundle"
+          shopt -s nullglob
+          IFS=, read -ra formats <<< "$BUNDLES"
+          for format in "${formats[@]}"; do
+            extension=".$format"
+            if [[ "$format" == nsis ]]; then
+              extension="-setup.exe"
+            fi
+            installers=("$bundle_dir/$format/"*"$extension")
+            if [[ ${#installers[@]} != 1 || ! -s "${installers[0]}" ]]; then
+              echo "::error::Expected one $format installer in $bundle_dir/$format"
+              exit 1
+            fi
+            cp "${installers[0]}" "release-assets/MRenamer_${PACKAGE_VERSION}_${PLATFORM}${extension}"
+          done
+      - name: Verify macOS app and disk image
+        if: runner.os == 'macOS'
+        run: |
+          app="target/$TARGET/release/bundle/macos/MRenamer.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
+          codesign --verify --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+          hdiutil verify release-assets/*.dmg
+      - name: Verify Linux package metadata
+        if: runner.os == 'Linux'
+        run: |
+          test "$(dpkg-deb -f release-assets/*.deb Architecture)" = amd64
+          test "$(rpm -qp --queryformat '%{ARCH}' release-assets/*.rpm)" = x86_64
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(dpkg-deb -f release-assets/*.deb Version)" = "$PACKAGE_VERSION"
+            test "$(rpm -qp --queryformat '%{VERSION}' release-assets/*.rpm)" = "$PACKAGE_VERSION"
+          fi
+          dpkg-deb -f release-assets/*.deb Depends
+          rpm -qp --requires release-assets/*.rpm
+      - name: Verify Windows executable architecture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $path = (Resolve-Path "target/$env:TARGET/release/mrenamer.exe").Path
+          $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($path))
+          try {
+            $reader.BaseStream.Position = 0x3c
+            $peHeaderOffset = $reader.ReadUInt32()
+            $reader.BaseStream.Position = $peHeaderOffset
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+              throw "Expected an x64 PE executable at $path"
+            }
+          } finally {
+            $reader.Dispose()
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.event.created && !github.event.deleted
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: release-assets
+          merge-multiple: true
+      - name: Upload and publish
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_COMMIT: ${{ needs.version.outputs.commit }}
+          PACKAGE_VERSION: ${{ needs.version.outputs.package }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          files=(
+            "MRenamer_${PACKAGE_VERSION}_macos-arm64.dmg"
+            "MRenamer_${PACKAGE_VERSION}_linux-x86_64.deb"
+            "MRenamer_${PACKAGE_VERSION}_linux-x86_64.rpm"
+            "MRenamer_${PACKAGE_VERSION}_windows-x64-setup.exe"
+          )
+          for file in "${files[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Missing installer: $file"
+              exit 1
+            fi
+          done
+
+          verify_tag_commit() {
+            local remote_commit
+            remote_commit=$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)
+            if [[ "$remote_commit" != "$BUILD_COMMIT" ]]; then
+              echo "::error::Tag $tag no longer points to build commit $BUILD_COMMIT"
+              exit 1
+            fi
+          }
+          verify_tag_commit
+
+          release_state=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .draft")
+          case "$release_state" in
+            false)
+              echo "Release $tag is already public. Keeping its existing assets."
+              exit 0
+              ;;
+            true) ;;
+            "")
+              gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes --notes \
+                $'- macOS arm64：应用使用临时签名，首次打开时可能需要在「隐私与安全性」中确认。\n- Windows x64：安装程序暂未签名，可能出现 SmartScreen 提示。'
+              ;;
+            *)
+              echo "::error::Found multiple releases for $tag"
+              exit 1
+              ;;
+          esac
+
+          gh release upload "$tag" "${files[@]}" --clobber
+          uploaded=$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
+          for file in "${files[@]}"; do
+            if ! grep -Fxq -- "$file" <<< "$uploaded"; then
+              echo "::error::Installer upload could not be verified: $file"
+              exit 1
+            fi
+          done
+
+          verify_tag_commit
+          gh release edit "$tag" --verify-tag --draft=false
