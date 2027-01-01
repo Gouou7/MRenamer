@@ -86,6 +86,21 @@ export type AppError = {
   detail: string;
   params?: Record<string, string>;
 };
+export type TemplateToken = {
+  start: number;
+  end: number;
+  kind: "variable" | "escape" | "error";
+};
+export type TemplateValidation = {
+  valid: boolean;
+  tokens: TemplateToken[];
+  error?: AppError | null;
+};
+export type SamplePreview = {
+  originalName: string;
+  newName: string;
+  error: string | null;
+};
 export type RenamePlan = {
   id: string;
   revision: number;

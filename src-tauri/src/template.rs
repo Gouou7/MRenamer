@@ -701,6 +701,200 @@ impl Template {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateToken {
+    pub start: usize,
+    pub end: usize,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateValidation {
+    pub valid: bool,
+    pub tokens: Vec<TemplateToken>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<AppError>,
+}
+
+pub fn validate_template(input: &str) -> TemplateValidation {
+    let mut chars = input.char_indices().peekable();
+    let mut tokens = Vec::new();
+    let mut first_error: Option<AppError> = None;
+    let mut utf16_pos = 0usize;
+    let advance = |chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+                   utf16_pos: &mut usize|
+     -> Option<(usize, char)> {
+        let item = chars.next()?;
+        *utf16_pos += item.1.len_utf16();
+        Some(item)
+    };
+    fn record_error(
+        tokens: &mut Vec<TemplateToken>,
+        first_error: &mut Option<AppError>,
+        err: AppError,
+        start: usize,
+        end: usize,
+    ) {
+        if first_error.is_none() {
+            *first_error = Some(err);
+        }
+        tokens.push(TemplateToken {
+            start,
+            end,
+            kind: "error".into(),
+        });
+    }
+
+    while let Some((_, ch)) = advance(&mut chars, &mut utf16_pos) {
+        match ch {
+            '<' | '>' if chars.peek().is_some_and(|&(_, next)| next == ch) => {
+                let start = utf16_pos - ch.len_utf16();
+                let _ = advance(&mut chars, &mut utf16_pos);
+                tokens.push(TemplateToken {
+                    start,
+                    end: utf16_pos,
+                    kind: "escape".into(),
+                });
+            }
+            '<' => {
+                let start = utf16_pos - ch.len_utf16();
+                let mut name = String::new();
+                let mut param: Option<String> = None;
+                let mut closed = false;
+                let mut bad_syntax = false;
+                while let Some((_, next)) = advance(&mut chars, &mut utf16_pos) {
+                    if next == '>' {
+                        closed = true;
+                        break;
+                    }
+                    if let Some(buf) = param.as_mut() {
+                        if matches!(next, '<' | '\0' | '\r' | '\n') {
+                            bad_syntax = true;
+                            break;
+                        }
+                        buf.push(next);
+                    } else if next == ':' {
+                        if name.is_empty() {
+                            bad_syntax = true;
+                            break;
+                        }
+                        param = Some(String::new());
+                    } else {
+                        if !next.is_ascii_alphanumeric() {
+                            bad_syntax = true;
+                            break;
+                        }
+                        name.push(next);
+                    }
+                }
+                let end = utf16_pos;
+                if bad_syntax {
+                    // Consume through a matching '>' if present so subsequent tokens still highlight.
+                    if let Some((_, _)) = chars.peek() {
+                        while let Some((_, next)) = chars.peek().copied() {
+                            if next == '<' {
+                                break;
+                            }
+                            let _ = advance(&mut chars, &mut utf16_pos);
+                            if next == '>' {
+                                break;
+                            }
+                        }
+                    }
+                    record_error(
+                        &mut tokens,
+                        &mut first_error,
+                        syntax_error("templateSyntax", &name, param.as_deref(), start, utf16_pos),
+                        start,
+                        utf16_pos,
+                    );
+                    continue;
+                }
+                if !closed || name.is_empty() {
+                    record_error(
+                        &mut tokens,
+                        &mut first_error,
+                        syntax_error("templateSyntax", &name, None, start, end),
+                        start,
+                        end,
+                    );
+                    continue;
+                }
+                if let Some(alias) = LEGACY_ALIASES
+                    .iter()
+                    .find(|a| a.alias.eq_ignore_ascii_case(&name))
+                {
+                    if let Some(extra) = &param {
+                        record_error(
+                            &mut tokens,
+                            &mut first_error,
+                            syntax_error(
+                                "invalidVariableParam",
+                                alias.alias,
+                                Some(extra),
+                                start,
+                                end,
+                            ),
+                            start,
+                            end,
+                        );
+                    } else {
+                        tokens.push(TemplateToken {
+                            start,
+                            end,
+                            kind: "variable".into(),
+                        });
+                    }
+                    continue;
+                }
+                let Some(variable) = variables()
+                    .iter()
+                    .find(|v| v.name.eq_ignore_ascii_case(&name))
+                else {
+                    record_error(
+                        &mut tokens,
+                        &mut first_error,
+                        syntax_error("unknownVariable", &name, None, start, end),
+                        start,
+                        end,
+                    );
+                    continue;
+                };
+                if let Some(p) = &param {
+                    if let Err(err) = validate_param(variable, &variable.name, p, start, end) {
+                        record_error(&mut tokens, &mut first_error, err, start, end);
+                        continue;
+                    }
+                }
+                tokens.push(TemplateToken {
+                    start,
+                    end,
+                    kind: "variable".into(),
+                });
+            }
+            '>' => {
+                let start = utf16_pos - ch.len_utf16();
+                record_error(
+                    &mut tokens,
+                    &mut first_error,
+                    syntax_error("templateSyntax", "", None, start, utf16_pos),
+                    start,
+                    utf16_pos,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    TemplateValidation {
+        valid: first_error.is_none(),
+        tokens,
+        error: first_error,
+    }
+}
+
 fn split_name(name: &str, directory: bool) -> (&str, &str) {
     match name.rfind('.').filter(|&i| !directory && i > 0) {
         Some(i) => (&name[..i], &name[i + 1..]),

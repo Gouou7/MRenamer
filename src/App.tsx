@@ -76,6 +76,7 @@ import { moveEntry, orderEntries } from "@/lib/order";
 import { useSidebarLayout } from "@/lib/use-sidebar-layout";
 import { useSystemAccent } from "@/lib/use-system-accent";
 import { VariableCatalogProvider } from "@/lib/variables";
+import { TemplateInsertProvider } from "@/lib/template-insert";
 import { usePreferences } from "@/lib/preferences";
 import type { AppError } from "@/lib/types";
 import "@/lib/i18n";
@@ -490,12 +491,26 @@ export default function App() {
         } satisfies PreviewRow),
     );
   }, [plan, ordered, selected]);
+  const samplePreview = useMemo(() => {
+    const candidate =
+      rows.find((r) => r.selected && !r.error && r.status === "changed") ??
+      rows.find((r) => r.selected && !r.error) ??
+      rows.find((r) => r.selected);
+    return candidate
+      ? {
+          originalName: candidate.originalName,
+          newName: candidate.newName,
+          error: candidate.error,
+        }
+      : null;
+  }, [rows]);
   const config = activeRule ? (
     <RuleEditor
       key={activeRule.id}
       rule={activeRule}
       onChange={updateRule}
       disabled={busy}
+      samplePreview={samplePreview}
     />
   ) : null;
   const statusError = error ?? recoveryIssue;
@@ -514,536 +529,544 @@ export default function App() {
       : errorLabel;
   return (
     <VariableCatalogProvider onError={report}>
-      <div className="app-shell">
-        <AppToolbar
-          modalOpen={overlay !== null && !historyOpen}
-          historyOpen={historyOpen}
-          onError={report}
-          busy={busy}
-          desktop={desktop}
-          executeDisabled={
-            !rules.some((rule) => rule.enabled) ||
-            !desktop ||
-            busy ||
-            pending ||
-            planKey !== previewKey ||
-            !plan?.changes ||
-            !!plan?.conflicts ||
-            !!recovery ||
-            !!recoveryIssue
-          }
-          undoDisabled={busy || !undoable || !!recoveryIssue}
-          removeDisabled={removeDisabled}
-          clearDisabled={clearDisabled}
-          onAdd={(directory) => void choose(directory)}
-          onExecute={() => void execute()}
-          onUndo={() => undoable && void undo(undoable.id)}
-          onRemove={removeSelected}
-          onClear={clearFiles}
-          onVariables={() => setOverlay("variables")}
-          onSettings={() => setOverlay("settings")}
-          onHistory={() => {
-            if (error?.code === "renameLogOpen") setError(null);
-            setOverlay("history");
-            void refreshLogStatus().catch(report);
-          }}
-          onExit={() => {
-            if (desktop && !locked.current)
-              void getCurrentWindow().close().catch(report);
-          }}
-        />
-        <main className="workspace" inert={windowsTitlebar && historyOpen}>
-          <section className="workbench">
-            <ResizablePanelGroup
-              orientation="vertical"
-              defaultLayout={verticalLayout.defaultLayout}
-              onLayoutChanged={verticalLayout.onLayoutChanged}
-            >
-              <ResizablePanel id="rules" defaultSize="47%" minSize={180}>
-                <ResizablePanelGroup
-                  id="rule-columns"
-                  orientation="horizontal"
-                  defaultLayout={sidebarLayout.defaultLayout}
-                  onLayoutChanged={(layout, meta) => {
-                    horizontalLayout.onLayoutChanged(layout, meta);
-                    sidebarLayout.onLayoutChanged(layout, meta);
-                  }}
-                >
-                  <ResizablePanel
-                    id="library"
-                    defaultSize={224}
-                    minSize={180}
-                    maxSize={260}
-                    groupResizeBehavior="preserve-pixel-size"
+      <TemplateInsertProvider openVariables={() => setOverlay("variables")}>
+        <div className="app-shell">
+          <AppToolbar
+            modalOpen={overlay !== null && !historyOpen}
+            historyOpen={historyOpen}
+            onError={report}
+            busy={busy}
+            desktop={desktop}
+            executeDisabled={
+              !rules.some((rule) => rule.enabled) ||
+              !desktop ||
+              busy ||
+              pending ||
+              planKey !== previewKey ||
+              !plan?.changes ||
+              !!plan?.conflicts ||
+              !!recovery ||
+              !!recoveryIssue
+            }
+            undoDisabled={busy || !undoable || !!recoveryIssue}
+            removeDisabled={removeDisabled}
+            clearDisabled={clearDisabled}
+            onAdd={(directory) => void choose(directory)}
+            onExecute={() => void execute()}
+            onUndo={() => undoable && void undo(undoable.id)}
+            onRemove={removeSelected}
+            onClear={clearFiles}
+            onVariables={() => setOverlay("variables")}
+            onSettings={() => setOverlay("settings")}
+            onHistory={() => {
+              if (error?.code === "renameLogOpen") setError(null);
+              setOverlay("history");
+              void refreshLogStatus().catch(report);
+            }}
+            onExit={() => {
+              if (desktop && !locked.current)
+                void getCurrentWindow().close().catch(report);
+            }}
+          />
+          <main className="workspace" inert={windowsTitlebar && historyOpen}>
+            <section className="workbench">
+              <ResizablePanelGroup
+                orientation="vertical"
+                defaultLayout={verticalLayout.defaultLayout}
+                onLayoutChanged={verticalLayout.onLayoutChanged}
+              >
+                <ResizablePanel id="rules" defaultSize="47%" minSize={180}>
+                  <ResizablePanelGroup
+                    id="rule-columns"
+                    orientation="horizontal"
+                    defaultLayout={sidebarLayout.defaultLayout}
+                    onLayoutChanged={(layout, meta) => {
+                      horizontalLayout.onLayoutChanged(layout, meta);
+                      sidebarLayout.onLayoutChanged(layout, meta);
+                    }}
                   >
-                    <div className="panel library-panel">
-                      <div className="panel-heading">
-                        <h2>{t("library")}</h2>
+                    <ResizablePanel
+                      id="library"
+                      defaultSize={224}
+                      minSize={180}
+                      maxSize={260}
+                      groupResizeBehavior="preserve-pixel-size"
+                    >
+                      <div className="panel library-panel">
+                        <div className="panel-heading">
+                          <h2>{t("library")}</h2>
+                        </div>
+                        <div className="rule-library">
+                          {ruleTypes.map((type) => {
+                            const Icon = icons[type];
+                            return (
+                              <button
+                                className="library-item"
+                                key={type}
+                                title={t(type)}
+                                onClick={() => add(type)}
+                                disabled={busy}
+                              >
+                                <span className="library-icon">
+                                  <Icon />
+                                </span>
+                                <span className="library-label">
+                                  <strong>{t(type)}</strong>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="rule-library">
-                        {ruleTypes.map((type) => {
-                          const Icon = icons[type];
-                          return (
-                            <button
-                              className="library-item"
-                              key={type}
-                              title={t(type)}
-                              onClick={() => add(type)}
-                              disabled={busy}
+                    </ResizablePanel>
+                    <ResizableHandle />
+                    <ResizablePanel
+                      id="sequence"
+                      defaultSize={300}
+                      minSize={240}
+                      maxSize={440}
+                      groupResizeBehavior="preserve-pixel-size"
+                    >
+                      <div className="panel execution-panel">
+                        <div className="panel-heading">
+                          <h2>{t("sequence")}</h2>
+                          <Badge variant="secondary">{rules.length}</Badge>
+                          <div className="ml-auto flex shrink-0 items-center gap-1">
+                            <Button
+                              variant="secondary"
+                              size="icon-xs"
+                              disabled={busy || !rules.length}
+                              aria-label={t("savePreset")}
+                              title={t("savePreset")}
+                              onClick={() => {
+                                setPresetFocusSave(true);
+                                setOverlay("presets");
+                              }}
                             >
-                              <span className="library-icon">
-                                <Icon />
-                              </span>
-                              <span className="library-label">
-                                <strong>{t(type)}</strong>
-                              </span>
-                            </button>
-                          );
-                        })}
+                              <Save />
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="compact"
+                              disabled={busy}
+                              data-presets-entry
+                              onClick={() => {
+                                setPresetFocusSave(false);
+                                setOverlay("presets");
+                              }}
+                            >
+                              <Bookmark data-icon="inline-start" />
+                              {t("presets")}
+                            </Button>
+                          </div>
+                        </div>
+                        {!!rules.length && (
+                          <p className="sequence-hint">{t("rulesHint")}</p>
+                        )}
+                        <div className="panel-scroll">
+                          {rules.length ? (
+                            <RuleList
+                              rules={rules}
+                              active={active}
+                              disabled={busy}
+                              onSelect={chooseRule}
+                              onChange={setRules}
+                            />
+                          ) : (
+                            <Empty className="rule-empty">
+                              <EmptyHeader>
+                                <EmptyDescription>
+                                  {t("noRules")}
+                                </EmptyDescription>
+                              </EmptyHeader>
+                            </Empty>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </ResizablePanel>
-                  <ResizableHandle />
-                  <ResizablePanel
-                    id="sequence"
-                    defaultSize={300}
-                    minSize={240}
-                    maxSize={440}
-                    groupResizeBehavior="preserve-pixel-size"
-                  >
-                    <div className="panel execution-panel">
-                      <div className="panel-heading">
-                        <h2>{t("sequence")}</h2>
-                        <Badge variant="secondary">{rules.length}</Badge>
-                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                    </ResizablePanel>
+                    <ResizableHandle />
+                    <ResizablePanel id="configuration" minSize={320}>
+                      <div className="panel config-panel">
+                        <div className="panel-heading">
+                          <h2>
+                            {activeRule
+                              ? t(activeRule.config.type)
+                              : t("configuration")}
+                          </h2>
+                        </div>
+                        <div className="panel-scroll">
+                          {config ?? (
+                            <Empty className="rule-empty">
+                              <EmptyHeader>
+                                <EmptyDescription>
+                                  {t("chooseRule")}
+                                </EmptyDescription>
+                              </EmptyHeader>
+                            </Empty>
+                          )}
+                        </div>
+                      </div>
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                </ResizablePanel>
+                <ResizableHandle withHandle />
+                <ResizablePanel id="files" defaultSize="53%" minSize={170}>
+                  <div className="files-panel">
+                    <div className="files-heading">
+                      <div className="file-heading-main">
+                        <div className="file-heading-title">
+                          <h2>{t("files")}</h2>
+                          <Badge variant="secondary">{entries.length}</Badge>
+                          <span className="preview-label">
+                            {pending ? <LoaderCircle /> : <Check />}
+                            {t(pending ? "refreshing" : "preview")}
+                          </span>
+                        </div>
+                      </div>
+                      {entries.length > 0 && (
+                        <div className="ml-auto flex shrink-0 items-center gap-1.5">
                           <Button
                             variant="secondary"
-                            size="icon-xs"
-                            disabled={busy || !rules.length}
-                            aria-label={t("savePreset")}
-                            title={t("savePreset")}
-                            onClick={() => {
-                              setPresetFocusSave(true);
-                              setOverlay("presets");
-                            }}
+                            size="compact"
+                            disabled={removeDisabled}
+                            onClick={removeSelected}
                           >
-                            <Save />
+                            <ListMinus data-icon="inline-start" />
+                            {t("removeSelected")}
                           </Button>
                           <Button
                             variant="secondary"
                             size="compact"
-                            disabled={busy}
-                            data-presets-entry
-                            onClick={() => {
-                              setPresetFocusSave(false);
-                              setOverlay("presets");
-                            }}
+                            disabled={clearDisabled}
+                            onClick={clearFiles}
                           >
-                            <Bookmark data-icon="inline-start" />
-                            {t("presets")}
+                            <Trash2 data-icon="inline-start" />
+                            {t("clear")}
                           </Button>
                         </div>
-                      </div>
-                      {!!rules.length && (
-                        <p className="sequence-hint">{t("rulesHint")}</p>
                       )}
-                      <div className="panel-scroll">
-                        {rules.length ? (
-                          <RuleList
-                            rules={rules}
-                            active={active}
-                            disabled={busy}
-                            onSelect={chooseRule}
-                            onChange={setRules}
-                          />
-                        ) : (
-                          <Empty className="rule-empty">
-                            <EmptyHeader>
-                              <EmptyDescription>
-                                {t("noRules")}
-                              </EmptyDescription>
-                            </EmptyHeader>
-                          </Empty>
-                        )}
-                      </div>
                     </div>
-                  </ResizablePanel>
-                  <ResizableHandle />
-                  <ResizablePanel id="configuration" minSize={320}>
-                    <div className="panel config-panel">
-                      <div className="panel-heading">
-                        <h2>
-                          {activeRule
-                            ? t(activeRule.config.type)
-                            : t("configuration")}
-                        </h2>
-                      </div>
-                      <div className="panel-scroll">
-                        {config ?? (
-                          <Empty className="rule-empty">
-                            <EmptyHeader>
-                              <EmptyDescription>
-                                {t("chooseRule")}
-                              </EmptyDescription>
-                            </EmptyHeader>
-                          </Empty>
-                        )}
-                      </div>
-                    </div>
-                  </ResizablePanel>
-                </ResizablePanelGroup>
-              </ResizablePanel>
-              <ResizableHandle withHandle />
-              <ResizablePanel id="files" defaultSize="53%" minSize={170}>
-                <div className="files-panel">
-                  <div className="files-heading">
-                    <div className="file-heading-main">
-                      <div className="file-heading-title">
-                        <h2>{t("files")}</h2>
-                        <Badge variant="secondary">{entries.length}</Badge>
-                        <span className="preview-label">
-                          {pending ? <LoaderCircle /> : <Check />}
-                          {t(pending ? "refreshing" : "preview")}
-                        </span>
-                      </div>
-                    </div>
-                    {entries.length > 0 && (
-                      <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="compact"
-                          disabled={removeDisabled}
-                          onClick={removeSelected}
-                        >
-                          <ListMinus data-icon="inline-start" />
-                          {t("removeSelected")}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="compact"
-                          disabled={clearDisabled}
-                          onClick={clearFiles}
-                        >
-                          <Trash2 data-icon="inline-start" />
-                          {t("clear")}
-                        </Button>
-                      </div>
+                    {rows.length ? (
+                      <FileTable
+                        rows={rows}
+                        selected={selected}
+                        onSelected={setSelected}
+                        disabled={busy}
+                        sorting={sorting}
+                        onSorting={setSorting}
+                        onReorder={(activeId, targetId) => {
+                          if (locked.current) return;
+                          const next = moveEntry(ordered, activeId, targetId);
+                          if (next === ordered) return;
+                          setEntries(next);
+                          setSorting([]);
+                        }}
+                      />
+                    ) : (
+                      <Empty>
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <FolderOpen />
+                          </EmptyMedia>
+                          <EmptyTitle>
+                            {t(entries.length ? "noMatches" : "noFiles")}
+                          </EmptyTitle>
+                          <EmptyDescription>{t("dropHint")}</EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
                     )}
                   </div>
-                  {rows.length ? (
-                    <FileTable
-                      rows={rows}
-                      selected={selected}
-                      onSelected={setSelected}
-                      disabled={busy}
-                      sorting={sorting}
-                      onSorting={setSorting}
-                      onReorder={(activeId, targetId) => {
-                        if (locked.current) return;
-                        const next = moveEntry(ordered, activeId, targetId);
-                        if (next === ordered) return;
-                        setEntries(next);
-                        setSorting([]);
-                      }}
-                    />
-                  ) : (
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <FolderOpen />
-                        </EmptyMedia>
-                        <EmptyTitle>
-                          {t(entries.length ? "noMatches" : "noFiles")}
-                        </EmptyTitle>
-                        <EmptyDescription>{t("dropHint")}</EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  )}
-                </div>
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          </section>
-          <StatusBar
-            total={entries.length}
-            changes={plan?.changes ?? 0}
-            conflicts={plan?.conflicts ?? 0}
-            busy={busy}
-            pending={pending}
-            desktop={desktop}
-            message={message}
-            progress={progress}
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </section>
+            <StatusBar
+              total={entries.length}
+              changes={plan?.changes ?? 0}
+              conflicts={plan?.conflicts ?? 0}
+              busy={busy}
+              pending={pending}
+              desktop={desktop}
+              message={message}
+              progress={progress}
+              error={
+                statusError
+                  ? {
+                      message: detailLabel,
+                      detail:
+                        statusError.code === "invalidRule"
+                          ? ""
+                          : statusError.detail,
+                    }
+                  : null
+              }
+              warning={
+                logStatus.issue
+                  ? {
+                      message: t(`errors.${logStatus.issue.code}`),
+                      detail: logStatus.issue.detail,
+                    }
+                  : null
+              }
+              recovery={!!recovery && !recoveryIssue}
+              onRecover={() => recovery && void undo(recovery.id)}
+            />
+          </main>
+          <SettingsDialog
+            open={overlay === "settings"}
+            onOpenChange={(open) => !open && setOverlay(null)}
+            preferences={preferences}
             error={
-              statusError
-                ? {
-                    message: detailLabel,
-                    detail:
-                      statusError.code === "invalidRule"
-                        ? ""
-                        : statusError.detail,
-                  }
-                : null
+              error &&
+              (error.code === "settingsSave" ||
+                error.code === "layoutSave" ||
+                error.code.startsWith("configuration"))
+                ? error
+                : logStatus.issue?.code === "renameLogCleanup"
+                  ? logStatus.issue
+                  : null
             }
-            warning={
-              logStatus.issue
-                ? {
-                    message: t(`errors.${logStatus.issue.code}`),
-                    detail: logStatus.issue.detail,
-                  }
-                : null
-            }
-            recovery={!!recovery && !recoveryIssue}
-            onRecover={() => recovery && void undo(recovery.id)}
+            onChange={(patch) => {
+              setError((previous) =>
+                previous?.code === "settingsSave" ? null : previous,
+              );
+              updatePreferences(patch);
+            }}
           />
-        </main>
-        <SettingsDialog
-          open={overlay === "settings"}
-          onOpenChange={(open) => !open && setOverlay(null)}
-          preferences={preferences}
-          error={
-            error &&
-            (error.code === "settingsSave" ||
-              error.code === "layoutSave" ||
-              error.code.startsWith("configuration"))
-              ? error
-              : logStatus.issue?.code === "renameLogCleanup"
-                ? logStatus.issue
-                : null
-          }
-          onChange={(patch) => {
-            setError((previous) =>
-              previous?.code === "settingsSave" ? null : previous,
-            );
-            updatePreferences(patch);
-          }}
-        />
-        <PresetsDialog
-          open={overlay === "presets"}
-          focusSave={presetFocusSave}
-          onOpenChange={(open) => !open && setOverlay(null)}
-          rules={rules}
-          disabled={busy}
-          onApply={(loaded, mode, name) => {
-            if (mode === "append") {
-              setRules((prev) => [...prev, ...loaded]);
-              setActive(loaded[0]?.id ?? null);
-              setMessage(t("presetAppendedMessage", { name }));
-            } else {
-              setRules(loaded);
-              setActive(loaded[0]?.id ?? null);
-              setMessage(t("presetLoadedMessage", { name }));
-            }
-          }}
-          onSaved={(name) => setMessage(t("presetSavedMessage", { name }))}
-        />
-        <AppDialog
-          open={overlay === "variables"}
-          onOpenChange={(open) => !open && setOverlay(null)}
-          title={t("availableVariables")}
-          description={t("variablesHelp")}
-          finalFocus={() =>
-            document.querySelector<HTMLButtonElement>("[data-settings-entry]")
-          }
-        >
-          <VariablesReference />
-        </AppDialog>
-        <Drawer
-          open={historyOpen}
-          onOpenChange={(value) => !value && setOverlay(null)}
-          // On Windows the titlebar is inside the WebView. The inert workspace
-          // and the backdrop leave its close button accessible.
-          modal={!windowsTitlebar}
-          disablePointerDismissal={windowsTitlebar}
-          showSwipeHandle
-          swipeDirection="down"
-        >
-          <DrawerContent
-            className="history-drawer"
-            backdropProps={
-              windowsTitlebar
-                ? {
-                    className: "history-drawer-backdrop",
-                    onClick: () => setOverlay(null),
-                  }
-                : undefined
-            }
+          <PresetsDialog
+            open={overlay === "presets"}
+            focusSave={presetFocusSave}
+            onOpenChange={(open) => !open && setOverlay(null)}
+            rules={rules}
+            disabled={busy}
+            onApply={(loaded, mode, name) => {
+              if (mode === "append") {
+                setRules((prev) => [...prev, ...loaded]);
+                setActive(loaded[0]?.id ?? null);
+                setMessage(t("presetAppendedMessage", { name }));
+              } else {
+                setRules(loaded);
+                setActive(loaded[0]?.id ?? null);
+                setMessage(t("presetLoadedMessage", { name }));
+              }
+            }}
+            onSaved={(name) => setMessage(t("presetSavedMessage", { name }))}
+          />
+          <AppDialog
+            open={overlay === "variables"}
+            onOpenChange={(open) => !open && setOverlay(null)}
+            title={t("availableVariables")}
+            description={t("variablesHelp")}
             finalFocus={() =>
-              document.querySelector<HTMLButtonElement>("[data-history-entry]")
+              document.querySelector<HTMLButtonElement>("[data-settings-entry]")
             }
           >
-            <DrawerHeader>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 text-left">
-                  <DrawerTitle>{t("history")}</DrawerTitle>
-                  <DrawerDescription className="text-xs">
-                    {t("sessionHistory")}
-                  </DrawerDescription>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {logStatus.available && (
+            <VariablesReference onInserted={() => setOverlay(null)} />
+          </AppDialog>
+          <Drawer
+            open={historyOpen}
+            onOpenChange={(value) => !value && setOverlay(null)}
+            // On Windows the titlebar is inside the WebView. The inert workspace
+            // and the backdrop leave its close button accessible.
+            modal={!windowsTitlebar}
+            disablePointerDismissal={windowsTitlebar}
+            showSwipeHandle
+            swipeDirection="down"
+          >
+            <DrawerContent
+              className="history-drawer"
+              backdropProps={
+                windowsTitlebar
+                  ? {
+                      className: "history-drawer-backdrop",
+                      onClick: () => setOverlay(null),
+                    }
+                  : undefined
+              }
+              finalFocus={() =>
+                document.querySelector<HTMLButtonElement>(
+                  "[data-history-entry]",
+                )
+              }
+            >
+              <DrawerHeader>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 text-left">
+                    <DrawerTitle>{t("history")}</DrawerTitle>
+                    <DrawerDescription className="text-xs">
+                      {t("sessionHistory")}
+                    </DrawerDescription>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {logStatus.available && (
+                      <Button
+                        variant="outline"
+                        size="compact"
+                        onClick={() => {
+                          setError((previous) =>
+                            previous?.code === "renameLogOpen"
+                              ? null
+                              : previous,
+                          );
+                          void invoke("open_rename_log").catch(report);
+                        }}
+                      >
+                        <FileText data-icon="inline-start" />
+                        {t("openRenameLog")}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="compact"
-                      onClick={() => {
-                        setError((previous) =>
-                          previous?.code === "renameLogOpen" ? null : previous,
-                        );
-                        void invoke("open_rename_log").catch(report);
-                      }}
+                      disabled={busy || !history.some(canClearHistory)}
+                      onClick={() => void clearHistory(null)}
                     >
-                      <FileText data-icon="inline-start" />
-                      {t("openRenameLog")}
+                      <Trash2 data-icon="inline-start" />
+                      {t("clearAllHistory")}
                     </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="compact"
-                    disabled={busy || !history.some(canClearHistory)}
-                    onClick={() => void clearHistory(null)}
-                  >
-                    <Trash2 data-icon="inline-start" />
-                    {t("clearAllHistory")}
-                  </Button>
-                  <DrawerClose
-                    render={
-                      <Button
-                        variant="secondary"
-                        size="icon-xs"
-                        aria-label={t("close")}
-                        title={t("close")}
-                      />
-                    }
-                  >
-                    <X />
-                  </DrawerClose>
+                    <DrawerClose
+                      render={
+                        <Button
+                          variant="secondary"
+                          size="icon-xs"
+                          aria-label={t("close")}
+                          title={t("close")}
+                        />
+                      }
+                    >
+                      <X />
+                    </DrawerClose>
+                  </div>
                 </div>
-              </div>
-            </DrawerHeader>
-            <div className="history-scroll">
-              {statusError &&
-                [
-                  "recoveryJournal",
-                  "historyClear",
-                  "historyProtected",
-                  "renameLogOpen",
-                  "renameLogRead",
-                ].includes(statusError.code) && (
+              </DrawerHeader>
+              <div className="history-scroll">
+                {statusError &&
+                  [
+                    "recoveryJournal",
+                    "historyClear",
+                    "historyProtected",
+                    "renameLogOpen",
+                    "renameLogRead",
+                  ].includes(statusError.code) && (
+                    <Alert variant="destructive" className="history-error">
+                      <AlertDescription>{errorLabel}</AlertDescription>
+                    </Alert>
+                  )}
+                {logStatus.issue && (
                   <Alert variant="destructive" className="history-error">
-                    <AlertDescription>{errorLabel}</AlertDescription>
+                    <AlertDescription>
+                      {t(`errors.${logStatus.issue.code}`)}
+                    </AlertDescription>
                   </Alert>
                 )}
-              {logStatus.issue && (
-                <Alert variant="destructive" className="history-error">
-                  <AlertDescription>
-                    {t(`errors.${logStatus.issue.code}`)}
-                  </AlertDescription>
-                </Alert>
-              )}
-              {history.length ? (
-                <div className="history-list">
-                  {history.map((entry) => {
-                    const created = new Date(entry.created * 1000);
-                    const deletable = canClearHistory(entry);
-                    const isRecovery = entry.status === "recoveryNeeded";
-                    const isCompleted = entry.status === "completed";
-                    return (
-                      <article
-                        className={cn(
-                          "history-item",
-                          isRecovery && "is-recovery",
-                        )}
-                        key={entry.id}
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <Badge
-                              variant={
-                                isRecovery
-                                  ? "destructive"
-                                  : isCompleted
-                                    ? "completed"
-                                    : "muted"
-                              }
-                            >
-                              {isRecovery ? (
-                                <TriangleAlert data-icon="inline-start" />
-                              ) : !isCompleted ? (
-                                <Minus data-icon="inline-start" />
-                              ) : null}
-                              {t(
-                                isCompleted ? "historyCompleted" : entry.status,
-                              )}
-                            </Badge>
-                            <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                              {t("historyItemCount", { count: entry.count })}
-                            </span>
-                            <time dateTime={created.toISOString()}>
-                              {created.toLocaleString(i18n.language)}
-                            </time>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            {entry.id === undoable?.id && (
-                              <Button
-                                size="sm"
-                                disabled={busy || !!recoveryIssue}
-                                onClick={() => void undo(entry.id)}
+                {history.length ? (
+                  <div className="history-list">
+                    {history.map((entry) => {
+                      const created = new Date(entry.created * 1000);
+                      const deletable = canClearHistory(entry);
+                      const isRecovery = entry.status === "recoveryNeeded";
+                      const isCompleted = entry.status === "completed";
+                      return (
+                        <article
+                          className={cn(
+                            "history-item",
+                            isRecovery && "is-recovery",
+                          )}
+                          key={entry.id}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                              <Badge
+                                variant={
+                                  isRecovery
+                                    ? "destructive"
+                                    : isCompleted
+                                      ? "completed"
+                                      : "muted"
+                                }
                               >
-                                <Undo2 data-icon="inline-start" />
+                                {isRecovery ? (
+                                  <TriangleAlert data-icon="inline-start" />
+                                ) : !isCompleted ? (
+                                  <Minus data-icon="inline-start" />
+                                ) : null}
                                 {t(
-                                  entry.status === "completed"
-                                    ? "undoRename"
-                                    : "recover",
+                                  isCompleted
+                                    ? "historyCompleted"
+                                    : entry.status,
                                 )}
+                              </Badge>
+                              <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+                                {t("historyItemCount", { count: entry.count })}
+                              </span>
+                              <time dateTime={created.toISOString()}>
+                                {created.toLocaleString(i18n.language)}
+                              </time>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {entry.id === undoable?.id && (
+                                <Button
+                                  size="sm"
+                                  disabled={busy || !!recoveryIssue}
+                                  onClick={() => void undo(entry.id)}
+                                >
+                                  <Undo2 data-icon="inline-start" />
+                                  {t(
+                                    entry.status === "completed"
+                                      ? "undoRename"
+                                      : "recover",
+                                  )}
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                title={
+                                  deletable
+                                    ? undefined
+                                    : t("errors.historyProtected")
+                                }
+                                disabled={busy || !deletable}
+                                onClick={() => void clearHistory(entry.id)}
+                              >
+                                <Trash2 data-icon="inline-start" />
+                                {t("clearHistoryEntry")}
                               </Button>
-                            )}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              title={
-                                deletable
-                                  ? undefined
-                                  : t("errors.historyProtected")
-                              }
-                              disabled={busy || !deletable}
-                              onClick={() => void clearHistory(entry.id)}
-                            >
-                              <Trash2 data-icon="inline-start" />
-                              {t("clearHistoryEntry")}
-                            </Button>
+                            </div>
                           </div>
-                        </div>
-                        {entry.detail && (
-                          <details>
-                            <summary>{t("showDetails")}</summary>
-                            <pre>{entry.detail}</pre>
-                          </details>
-                        )}
-                        {!!entry.pendingPaths?.length && (
-                          <details open className="history-pending-box">
-                            <summary>{t("pendingObjects")}</summary>
-                            <ul>
-                              {entry.pendingPaths.map((path) => (
-                                <li key={path} className="break-all">
-                                  {path}
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{t("noHistory")}</EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </div>
-          </DrawerContent>
-        </Drawer>
-      </div>
+                          {entry.detail && (
+                            <details>
+                              <summary>{t("showDetails")}</summary>
+                              <pre>{entry.detail}</pre>
+                            </details>
+                          )}
+                          {!!entry.pendingPaths?.length && (
+                            <details open className="history-pending-box">
+                              <summary>{t("pendingObjects")}</summary>
+                              <ul>
+                                {entry.pendingPaths.map((path) => (
+                                  <li key={path} className="break-all">
+                                    {path}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyTitle>{t("noHistory")}</EmptyTitle>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </div>
+      </TemplateInsertProvider>
     </VariableCatalogProvider>
   );
 }

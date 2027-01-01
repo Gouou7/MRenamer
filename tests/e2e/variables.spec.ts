@@ -392,3 +392,48 @@ test("browser preview uses Web Clipboard only after a menu action", async ({
   await page.getByRole("menuitem", { name: "粘贴", exact: true }).click();
   await expect(field).toHaveValue("browserbrowser");
 });
+
+test("inline autocomplete inserts parameterized variables and live validation flags typos", async ({
+  page,
+}) => {
+  await mockDesktop(page, 1);
+  await page.goto("/");
+  await page.getByRole("button", { name: "添加与补齐", exact: true }).click();
+  const field = page.getByLabel("内容", { exact: true });
+  await field.fill("<mo");
+  await selection(field, 3);
+  await field.type("d");
+  const listbox = page.getByRole("listbox", { name: "变量补全" });
+  await expect(listbox).toBeVisible();
+  await expect(listbox.getByRole("option")).toContainText(["<Modified>"]);
+  await field.press("Enter");
+  await expect(field).toHaveValue("<Modified:>");
+  expect(
+    await field.evaluate((el: HTMLInputElement) => el.selectionStart),
+  ).toBe(10);
+  await field.type("YYYYMMDD");
+  await expect(field).toHaveValue("<Modified:YYYYMMDD>");
+  await field.fill("<TYPO>");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("未知变量<TYPO>")).toBeVisible();
+});
+
+test("available variables search, filter by category, and insert into the active field", async ({
+  page,
+}) => {
+  await mockDesktop(page, 0);
+  await page.goto("/");
+  await page.getByRole("button", { name: "添加与补齐", exact: true }).click();
+  const field = page.getByLabel("内容", { exact: true });
+  await field.focus();
+  await page.getByRole("button", { name: "浏览变量", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "可用变量", exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "音频", exact: true }).click();
+  await expect(dialog.locator("dt")).toHaveCount(8);
+  await dialog.getByPlaceholder("搜索变量名称、代码或说明").fill("Track");
+  await expect(dialog.locator("dt")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "插入", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(field).toHaveValue("<Track>");
+});

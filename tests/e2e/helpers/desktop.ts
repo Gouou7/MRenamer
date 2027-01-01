@@ -191,6 +191,90 @@ export async function mockDesktop(
           if (command === "plugin:window|set_title") return null;
           if (command === "plugin:event|emit") return null;
           if (command === "list_variables") return variables;
+          if (command === "validate_template") {
+            const input = String(args.input ?? "");
+            const known = new Set(
+              variables.map((v: { name: string }) => v.name.toLowerCase()),
+            );
+            const tokens: {
+              start: number;
+              end: number;
+              kind: "variable" | "escape" | "error";
+            }[] = [];
+            let firstError: {
+              code: string;
+              detail: string;
+              params: Record<string, string>;
+            } | null = null;
+            let i = 0;
+            while (i < input.length) {
+              const ch = input[i];
+              if ((ch === "<" || ch === ">") && input[i + 1] === ch) {
+                tokens.push({ start: i, end: i + 2, kind: "escape" });
+                i += 2;
+              } else if (ch === "<") {
+                const close = input.indexOf(">", i + 1);
+                if (close === -1) {
+                  tokens.push({ start: i, end: input.length, kind: "error" });
+                  if (!firstError) {
+                    firstError = {
+                      code: "invalidRule",
+                      detail: "templateSyntax",
+                      params: {
+                        variable: "",
+                        start: String(i),
+                        end: String(input.length),
+                      },
+                    };
+                  }
+                  break;
+                }
+                const inner = input.slice(i + 1, close);
+                const colon = inner.indexOf(":");
+                const name = colon === -1 ? inner : inner.slice(0, colon);
+                const ok =
+                  /^[a-zA-Z0-9]+$/.test(name) && known.has(name.toLowerCase());
+                tokens.push({
+                  start: i,
+                  end: close + 1,
+                  kind: ok ? "variable" : "error",
+                });
+                if (!ok && !firstError) {
+                  firstError = {
+                    code: "invalidRule",
+                    detail: "unknownVariable",
+                    params: {
+                      variable: name,
+                      start: String(i),
+                      end: String(close + 1),
+                    },
+                  };
+                }
+                i = close + 1;
+              } else if (ch === ">") {
+                tokens.push({ start: i, end: i + 1, kind: "error" });
+                if (!firstError) {
+                  firstError = {
+                    code: "invalidRule",
+                    detail: "templateSyntax",
+                    params: {
+                      variable: "",
+                      start: String(i),
+                      end: String(i + 1),
+                    },
+                  };
+                }
+                i += 1;
+              } else {
+                i += 1;
+              }
+            }
+            return {
+              valid: firstError === null,
+              tokens,
+              error: firstError,
+            };
+          }
           if (command.startsWith("plugin:clipboard-manager|")) {
             win.__clipboardCalls.push(command);
             if (win.__clipboardError) throw new Error("Clipboard unavailable");

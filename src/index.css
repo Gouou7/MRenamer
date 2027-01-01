@@ -973,6 +973,109 @@
   color: var(--muted-foreground);
   font-size: 11px;
 }
+.template-input-wrap {
+  position: relative;
+  border-radius: var(--radius-lg);
+}
+.template-highlight-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  color: transparent;
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (min-width: 768px) {
+  .template-highlight-layer {
+    font-size: 14px;
+  }
+}
+.template-highlight-input {
+  position: relative;
+  background: transparent;
+}
+.template-token-var {
+  border-radius: 3px;
+  background: var(--primary-soft);
+  color: transparent;
+}
+.template-token-escape {
+  border-radius: 3px;
+  background: var(--muted);
+  color: transparent;
+}
+.template-token-error {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--destructive) 14%, transparent);
+  color: transparent;
+  text-decoration: underline wavy var(--destructive);
+  text-underline-offset: 2px;
+}
+.template-autocomplete {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 6px 20px -4px rgb(0 0 0 / 0.14);
+}
+.template-autocomplete-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.template-autocomplete-item code {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.template-autocomplete-item.is-active,
+.template-autocomplete-item:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.template-autocomplete-item.is-active code,
+.template-autocomplete-item:hover code {
+  color: var(--accent-foreground);
+}
+.template-sample-preview {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.variables-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.variables-toolbar [data-slot="toggle-group"] {
+  width: 100%;
+}
 .preset-card {
   display: flex;
   flex-direction: column;

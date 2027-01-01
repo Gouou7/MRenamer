@@ -11,6 +11,7 @@ fn main() {
             "delete_preset",
             "system_accent_color",
             "list_variables",
+            "validate_template",
             "scan_entries",
             "scan_folder_contents",
             "preview_rename",

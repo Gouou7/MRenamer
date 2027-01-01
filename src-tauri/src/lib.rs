@@ -271,6 +271,10 @@ mod desktop {
         crate::template::variables().to_vec()
     }
     #[tauri::command]
+    fn validate_template(input: String) -> crate::template::TemplateValidation {
+        crate::template::validate_template(&input)
+    }
+    #[tauri::command]
     fn system_accent_color() -> Option<[u8; 3]> {
         #[cfg(windows)]
         {
@@ -609,6 +613,7 @@ mod desktop {
                 delete_preset,
                 system_accent_color,
                 list_variables,
+                validate_template,
                 scan_entries,
                 scan_folder_contents,
                 preview_rename,

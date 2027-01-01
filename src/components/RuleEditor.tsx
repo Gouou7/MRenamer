@@ -20,7 +20,13 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TemplateField } from "@/components/TemplateField";
-import type { Position, Selection, RenameRule, RuleConfig } from "@/lib/types";
+import type {
+  Position,
+  Selection,
+  RenameRule,
+  RuleConfig,
+  SamplePreview,
+} from "@/lib/types";
 import { formatLetterStart, parseLetterStart } from "@/lib/numbering";
 
 export function Choice({
@@ -340,10 +346,12 @@ export function RuleEditor({
   rule,
   onChange,
   disabled,
+  samplePreview,
 }: {
   rule: RenameRule;
   onChange: (rule: RenameRule) => void;
   disabled: boolean;
+  samplePreview?: SamplePreview | null;
 }) {
   const { t } = useTranslation();
   const c = rule.config;
@@ -370,6 +378,7 @@ export function RuleEditor({
               label={t("text")}
               value={c.text}
               disabled={disabled}
+              samplePreview={samplePreview}
               onChange={(text) => patch({ text })}
             />
             {c.pad && (
@@ -398,6 +407,7 @@ export function RuleEditor({
               label={t("replacement")}
               value={c.replacement}
               disabled={disabled}
+              samplePreview={samplePreview}
               onChange={(replacement) => patch({ replacement })}
             />
             <Flag

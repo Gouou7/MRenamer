@@ -12,6 +12,7 @@
     "allow-delete-preset",
     "allow-system-accent-color",
     "allow-list-variables",
+    "allow-validate-template",
     "allow-scan-entries",
     "allow-scan-folder-contents",
     "allow-preview-rename",

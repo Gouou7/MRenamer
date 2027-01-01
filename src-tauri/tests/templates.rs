@@ -595,3 +595,56 @@ fn metadata_sanitization_replaces_illegal_filename_characters() {
         "variableUnavailable"
     );
 }
+
+#[test]
+fn validate_template_returns_utf16_tokens_and_errors() {
+    let valid = validate_template("😀_<<_<Date>_<Modified:YYYYMMDD>");
+    assert!(valid.valid);
+    assert!(valid.error.is_none());
+    assert_eq!(
+        valid.tokens,
+        vec![
+            TemplateToken {
+                start: 3,
+                end: 5,
+                kind: "escape".into()
+            },
+            TemplateToken {
+                start: 6,
+                end: 12,
+                kind: "variable".into()
+            },
+            TemplateToken {
+                start: 13,
+                end: 32,
+                kind: "variable".into()
+            },
+        ]
+    );
+
+    let unknown = validate_template("😀_<TYPO>_<Date>");
+    assert!(!unknown.valid);
+    let err = unknown.error.unwrap();
+    assert_eq!(err.detail, "unknownVariable");
+    assert_eq!(err.params.unwrap()["start"], "3");
+    assert_eq!(unknown.tokens.len(), 2);
+    assert_eq!(unknown.tokens[0].kind, "error");
+    assert_eq!(unknown.tokens[1].kind, "variable");
+
+    let bad_param = validate_template("<Parent:0>");
+    assert!(!bad_param.valid);
+    assert_eq!(bad_param.error.unwrap().detail, "invalidVariableParam");
+    assert_eq!(bad_param.tokens[0].kind, "error");
+
+    let unclosed = validate_template("a_<Date");
+    assert!(!unclosed.valid);
+    assert_eq!(unclosed.error.unwrap().detail, "templateSyntax");
+    assert_eq!(unclosed.tokens[0].start, 2);
+    assert_eq!(unclosed.tokens[0].end, 7);
+
+    let stray = validate_template("a>b");
+    assert!(!stray.valid);
+    assert_eq!(stray.tokens[0].kind, "error");
+    assert_eq!(stray.tokens[0].start, 1);
+    assert_eq!(stray.tokens[0].end, 2);
+}
