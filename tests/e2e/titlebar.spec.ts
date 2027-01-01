@@ -228,22 +228,27 @@ test("Windows titlebar can close the app with history open", async ({
   page,
 }) => {
   await mockDesktop(page, 0);
+  await page.setViewportSize({ width: 760, height: 620 });
   await page.goto("/");
   const opener = page.getByRole("button", { name: "操作记录", exact: true });
   const history = page.getByRole("dialog", { name: "操作记录" });
+  const dialogClose = history.getByRole("button", {
+    name: "关闭",
+    exact: true,
+  });
   await opener.click();
   await expect(history).toBeVisible();
-  await expect(page.locator(".workspace")).toHaveAttribute("inert", "");
+  await expect(dialogClose).toBeFocused();
   await page
-    .locator('[data-slot="drawer-overlay"]')
-    .click({ position: { x: 24, y: 24 } });
+    .locator('[data-slot="dialog-overlay"]')
+    .click({ position: { x: 24, y: 100 } });
   await expect(history).toHaveCount(0);
   await expect(opener).toBeFocused();
   await opener.press("Enter");
   await expect(history).toBeVisible();
-  const controls = page.getByRole("group", { name: "窗口控制" });
-  await expect(controls.getByRole("button", { name: "最大化" })).toBeDisabled();
-  const close = controls.getByRole("button", { name: "关闭", exact: true });
+  const controls = page.locator(".window-controls");
+  await expect(controls.locator('button[title="最大化"]')).toBeDisabled();
+  const close = controls.locator('button[title="关闭"]');
   await expect(close).toBeEnabled();
   await close.click();
   expect(await page.evaluate(() => (window as any).__closeCalls)).toBe(1);

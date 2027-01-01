@@ -16,21 +16,14 @@ import {
   MoveHorizontal,
   CaseSensitive,
   FolderOpen,
-  FileText,
   Bookmark,
   Check,
   LoaderCircle,
-  Minus,
   Save,
   Trash2,
-  TriangleAlert,
-  Undo2,
-  X,
 } from "lucide-react";
-import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AppToolbar } from "@/components/AppToolbar";
 import { AppDialog } from "@/components/AppDialog";
 import {
@@ -45,14 +38,7 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@/components/ui/empty";
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerDescription,
-  DrawerClose,
-} from "@/components/ui/drawer";
+import { HistoryDialog } from "@/components/HistoryDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { PresetsDialog } from "@/components/PresetsDialog";
 import { VariablesReference } from "@/components/VariablesReference";
@@ -93,12 +79,9 @@ const icons = {
   move: MoveHorizontal,
   case: CaseSensitive,
 };
-const canClearHistory = (entry: HistoryEntry) =>
-  ["completed", "undone", "rolledBack"].includes(entry.status);
 export default function App() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const desktop = isTauri();
-  const windowsTitlebar = desktop && navigator.platform.startsWith("Win");
   useSystemAccent(desktop);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -124,7 +107,6 @@ export default function App() {
     "history" | "settings" | "variables" | "presets" | null
   >(null);
   const [presetFocusSave, setPresetFocusSave] = useState(false);
-  const historyOpen = overlay === "history";
   const revision = useRef(0);
   const nextPreview = useRef<(() => Promise<void>) | null>(null);
   const previewRunning = useRef(false);
@@ -532,8 +514,7 @@ export default function App() {
       <TemplateInsertProvider openVariables={() => setOverlay("variables")}>
         <div className="app-shell">
           <AppToolbar
-            modalOpen={overlay !== null && !historyOpen}
-            historyOpen={historyOpen}
+            modalOpen={overlay !== null}
             onError={report}
             busy={busy}
             desktop={desktop}
@@ -568,7 +549,7 @@ export default function App() {
                 void getCurrentWindow().close().catch(report);
             }}
           />
-          <main className="workspace" inert={windowsTitlebar && historyOpen}>
+          <main className="workspace">
             <section className="workbench">
               <ResizablePanelGroup
                 orientation="vertical"
@@ -862,209 +843,25 @@ export default function App() {
           >
             <VariablesReference onInserted={() => setOverlay(null)} />
           </AppDialog>
-          <Drawer
-            open={historyOpen}
-            onOpenChange={(value) => !value && setOverlay(null)}
-            // On Windows the titlebar is inside the WebView. The inert workspace
-            // and the backdrop leave its close button accessible.
-            modal={!windowsTitlebar}
-            disablePointerDismissal={windowsTitlebar}
-            showSwipeHandle
-            swipeDirection="down"
-          >
-            <DrawerContent
-              className="history-drawer"
-              backdropProps={
-                windowsTitlebar
-                  ? {
-                      className: "history-drawer-backdrop",
-                      onClick: () => setOverlay(null),
-                    }
-                  : undefined
-              }
-              finalFocus={() =>
-                document.querySelector<HTMLButtonElement>(
-                  "[data-history-entry]",
-                )
-              }
-            >
-              <DrawerHeader>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 text-left">
-                    <DrawerTitle>{t("history")}</DrawerTitle>
-                    <DrawerDescription className="text-xs">
-                      {t("sessionHistory")}
-                    </DrawerDescription>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {logStatus.available && (
-                      <Button
-                        variant="outline"
-                        size="compact"
-                        onClick={() => {
-                          setError((previous) =>
-                            previous?.code === "renameLogOpen"
-                              ? null
-                              : previous,
-                          );
-                          void invoke("open_rename_log").catch(report);
-                        }}
-                      >
-                        <FileText data-icon="inline-start" />
-                        {t("openRenameLog")}
-                      </Button>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="compact"
-                      disabled={busy || !history.some(canClearHistory)}
-                      onClick={() => void clearHistory(null)}
-                    >
-                      <Trash2 data-icon="inline-start" />
-                      {t("clearAllHistory")}
-                    </Button>
-                    <DrawerClose
-                      render={
-                        <Button
-                          variant="secondary"
-                          size="icon-xs"
-                          aria-label={t("close")}
-                          title={t("close")}
-                        />
-                      }
-                    >
-                      <X />
-                    </DrawerClose>
-                  </div>
-                </div>
-              </DrawerHeader>
-              <div className="history-scroll">
-                {statusError &&
-                  [
-                    "recoveryJournal",
-                    "historyClear",
-                    "historyProtected",
-                    "renameLogOpen",
-                    "renameLogRead",
-                  ].includes(statusError.code) && (
-                    <Alert variant="destructive" className="history-error">
-                      <AlertDescription>{errorLabel}</AlertDescription>
-                    </Alert>
-                  )}
-                {logStatus.issue && (
-                  <Alert variant="destructive" className="history-error">
-                    <AlertDescription>
-                      {t(`errors.${logStatus.issue.code}`)}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {history.length ? (
-                  <div className="history-list">
-                    {history.map((entry) => {
-                      const created = new Date(entry.created * 1000);
-                      const deletable = canClearHistory(entry);
-                      const isRecovery = entry.status === "recoveryNeeded";
-                      const isCompleted = entry.status === "completed";
-                      return (
-                        <article
-                          className={cn(
-                            "history-item",
-                            isRecovery && "is-recovery",
-                          )}
-                          key={entry.id}
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                              <Badge
-                                variant={
-                                  isRecovery
-                                    ? "destructive"
-                                    : isCompleted
-                                      ? "completed"
-                                      : "muted"
-                                }
-                              >
-                                {isRecovery ? (
-                                  <TriangleAlert data-icon="inline-start" />
-                                ) : !isCompleted ? (
-                                  <Minus data-icon="inline-start" />
-                                ) : null}
-                                {t(
-                                  isCompleted
-                                    ? "historyCompleted"
-                                    : entry.status,
-                                )}
-                              </Badge>
-                              <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                                {t("historyItemCount", { count: entry.count })}
-                              </span>
-                              <time dateTime={created.toISOString()}>
-                                {created.toLocaleString(i18n.language)}
-                              </time>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              {entry.id === undoable?.id && (
-                                <Button
-                                  size="sm"
-                                  disabled={busy || !!recoveryIssue}
-                                  onClick={() => void undo(entry.id)}
-                                >
-                                  <Undo2 data-icon="inline-start" />
-                                  {t(
-                                    entry.status === "completed"
-                                      ? "undoRename"
-                                      : "recover",
-                                  )}
-                                </Button>
-                              )}
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                title={
-                                  deletable
-                                    ? undefined
-                                    : t("errors.historyProtected")
-                                }
-                                disabled={busy || !deletable}
-                                onClick={() => void clearHistory(entry.id)}
-                              >
-                                <Trash2 data-icon="inline-start" />
-                                {t("clearHistoryEntry")}
-                              </Button>
-                            </div>
-                          </div>
-                          {entry.detail && (
-                            <details>
-                              <summary>{t("showDetails")}</summary>
-                              <pre>{entry.detail}</pre>
-                            </details>
-                          )}
-                          {!!entry.pendingPaths?.length && (
-                            <details open className="history-pending-box">
-                              <summary>{t("pendingObjects")}</summary>
-                              <ul>
-                                {entry.pendingPaths.map((path) => (
-                                  <li key={path} className="break-all">
-                                    {path}
-                                  </li>
-                                ))}
-                              </ul>
-                            </details>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyTitle>{t("noHistory")}</EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                )}
-              </div>
-            </DrawerContent>
-          </Drawer>
+          <HistoryDialog
+            open={overlay === "history"}
+            onOpenChange={(open) => !open && setOverlay(null)}
+            history={history}
+            undoableId={undoable?.id}
+            busy={busy}
+            recoveryIssue={recoveryIssue}
+            statusError={statusError}
+            errorLabel={errorLabel}
+            logStatus={logStatus}
+            onOpenLog={() => {
+              setError((previous) =>
+                previous?.code === "renameLogOpen" ? null : previous,
+              );
+              void invoke("open_rename_log").catch(report);
+            }}
+            onUndo={(id) => void undo(id)}
+            onClear={(id) => void clearHistory(id)}
+          />
         </div>
       </TemplateInsertProvider>
     </VariableCatalogProvider>

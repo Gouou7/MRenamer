@@ -3,7 +3,7 @@ import { addFiles, mockDesktop, openSettings } from "./helpers/desktop";
 
 for (const language of ["zh-CN", "en"]) {
   for (const theme of ["light", "dark"]) {
-    test(`history bottom drawer scrolls and restores focus ${language} ${theme}`, async ({
+    test(`history dialog scrolls and restores focus ${language} ${theme}`, async ({
       page,
     }) => {
       await mockDesktop(page, 0);
@@ -33,22 +33,24 @@ for (const language of ["zh-CN", "en"]) {
         exact: true,
       });
       await opener.click();
-      const drawer = page.getByRole("dialog", {
+      const dialog = page.getByRole("dialog", {
         name: zh ? "操作记录" : "History",
         exact: true,
       });
-      await expect(drawer).toHaveAttribute("data-swipe-direction", "down");
-      const title = drawer.locator('[data-slot="drawer-title"]');
+      await expect(
+        page.locator('[data-slot="drawer-swipe-handle"]'),
+      ).toHaveCount(0);
+      const title = dialog.locator('[data-slot="dialog-title"]');
       await expect(title).toHaveCSS("font-size", "13px");
       await expect(title).toHaveCSS("user-select", "none");
-      await expect(drawer.locator(".history-item")).toHaveCount(60);
+      await expect(dialog.locator(".history-item")).toHaveCount(60);
       await expect(
-        drawer.getByRole("button", {
+        dialog.getByRole("button", {
           name: zh ? "删除记录" : "Delete record",
           exact: true,
         }),
       ).toHaveCount(60);
-      const firstRecord = drawer.locator(".history-item").first();
+      const firstRecord = dialog.locator(".history-item").first();
       const undo = firstRecord.getByRole("button", {
         name: zh ? "撤销命名" : "Undo rename",
         exact: true,
@@ -83,38 +85,38 @@ for (const language of ["zh-CN", "en"]) {
       await undo.focus();
       await page.keyboard.press("Tab");
       await expect(deleteRecord).toBeFocused();
-      const close = drawer.getByRole("button", {
+      const close = dialog.getByRole("button", {
         name: zh ? "关闭" : "Close",
         exact: true,
       });
       await expect(close).toHaveText("");
       await expect(close.locator("svg")).toHaveCount(1);
       await expect(close).toHaveClass(/bg-secondary/);
-      await drawer
+      await dialog
         .locator(".history-item")
         .first()
         .getByText(zh ? "详细信息" : "Details", { exact: true })
         .click();
-      await expect(drawer.locator("pre").first()).toHaveText(
+      await expect(dialog.locator("pre").first()).toHaveText(
         "Operation detail 0",
       );
-      await expect(drawer.locator("pre").first()).toHaveCSS(
+      await expect(dialog.locator("pre").first()).toHaveCSS(
         "user-select",
         "text",
       );
-      await drawer.locator(".history-item").last().scrollIntoViewIfNeeded();
-      await expect(drawer.locator(".history-item").last()).toBeInViewport();
-      await expect(drawer).toBeVisible();
-      const bounds = (await drawer.boundingBox())!;
-      expect(bounds.x).toBe(0);
-      expect(bounds.width).toBe(760);
-      expect(bounds.y).toBeGreaterThan(100);
-      expect(Math.abs(bounds.y + bounds.height - 620)).toBeLessThan(2);
+      await dialog.locator(".history-item").last().scrollIntoViewIfNeeded();
+      await expect(dialog.locator(".history-item").last()).toBeInViewport();
+      await expect(dialog).toBeVisible();
+      const bounds = (await dialog.boundingBox())!;
+      expect(bounds.x).toBeGreaterThan(0);
+      expect(bounds.width).toBeLessThan(760);
+      expect(bounds.y).toBeGreaterThan(0);
+      expect(bounds.y + bounds.height).toBeLessThan(620);
       await page.screenshot({
-        path: `.work/screenshots/history-drawer-${language}-${theme}.png`,
+        path: `.work/screenshots/history-dialog-${language}-${theme}.png`,
       });
       await page.keyboard.press("Escape");
-      await expect(drawer).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
       await expect(opener).toBeFocused();
       await expect(page.locator("#window-maximize")).toBeVisible();
     });
@@ -151,26 +153,102 @@ test("history undo still uses the backend command and refreshes the records", as
   await expect(page.locator(".status-bar")).toContainText("已恢复3项");
 });
 
-test("history drawer supports a swipe down to dismiss", async ({ page }) => {
-  await mockDesktop(page, 0);
-  await page.setViewportSize({ width: 760, height: 620 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "操作记录", exact: true }).click();
-  const drawer = page.getByRole("dialog");
-  await expect(drawer.getByText("暂无操作记录", { exact: true })).toBeVisible();
-  await page.locator('[data-slot="drawer-swipe-handle"]').hover();
-  const handle = (await page
-    .locator('[data-slot="drawer-swipe-handle"]')
-    .boundingBox())!;
-  await page.mouse.move(
-    handle.x + handle.width / 2,
-    handle.y + handle.height / 2,
-  );
-  await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2, 615, { steps: 15 });
-  await page.mouse.up();
-  await expect(drawer).toHaveCount(0);
-});
+for (const theme of ["light", "dark"]) {
+  test(`all dialogs use dimmed unblurred overlay and frosted blurred surface ${theme}`, async ({
+    page,
+  }) => {
+    await mockDesktop(page, 0);
+    await page.addInitScript((theme) => {
+      localStorage.setItem("renamer.language", "zh-CN");
+      localStorage.setItem("renamer.theme", theme);
+    }, theme);
+    await page.setViewportSize({ width: 760, height: 620 });
+    await page.goto("/");
+
+    const parseRgba = (color: string) => {
+      const m = color.match(
+        /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/,
+      );
+      if (!m) return { r: -1, g: -1, b: -1, a: 1 };
+      return {
+        r: Number(m[1]),
+        g: Number(m[2]),
+        b: Number(m[3]),
+        a: m[4] === undefined ? 1 : Number(m[4]),
+      };
+    };
+
+    const assertDialogTreatment = async () => {
+      const overlay = page.locator('[data-slot="dialog-overlay"]');
+      const content = page.locator('[data-slot="dialog-content"]');
+      await expect(overlay).toBeVisible();
+      await expect(content).toBeVisible();
+      const styles = await page.evaluate(() => {
+        const ov = document.querySelector('[data-slot="dialog-overlay"]')!;
+        const ct = document.querySelector('[data-slot="dialog-content"]')!;
+        const ovStyle = getComputedStyle(ov);
+        const ctStyle = getComputedStyle(ct);
+        return {
+          overlayBg: ovStyle.backgroundColor,
+          overlayBackdrop: ovStyle.backdropFilter,
+          contentBg: ctStyle.backgroundColor,
+          contentBackdrop: ctStyle.backdropFilter,
+        };
+      });
+      expect(styles.overlayBackdrop).toBe("none");
+      const ovColor = parseRgba(styles.overlayBg);
+      expect(ovColor.r).toBe(0);
+      expect(ovColor.g).toBe(0);
+      expect(ovColor.b).toBe(0);
+      expect(ovColor.a).toBeGreaterThan(0.25);
+      expect(styles.contentBackdrop).toMatch(/blur\(/);
+      const ctColor = parseRgba(styles.contentBg);
+      expect(ctColor.a).toBeGreaterThan(0);
+      expect(ctColor.a).toBeLessThan(1);
+    };
+
+    // History dialog + click overlay dismissal
+    const historyBtn = page.getByRole("button", {
+      name: "操作记录",
+      exact: true,
+    });
+    await historyBtn.click();
+    await assertDialogTreatment();
+    await page
+      .locator('[data-slot="dialog-overlay"]')
+      .click({ position: { x: 24, y: 100 } });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(historyBtn).toBeFocused();
+
+    // Settings dialog
+    await openSettings(page, true);
+    await assertDialogTreatment();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Available variables dialog
+    await page.getByRole("menuitem", { name: "编辑", exact: true }).click();
+    await page.getByRole("menuitem", { name: "可用变量", exact: true }).click();
+    await assertDialogTreatment();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Presets dialog
+    await page.getByRole("button", { name: "预设", exact: true }).click();
+    await assertDialogTreatment();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // About dialog
+    await page.getByRole("menuitem", { name: "关于", exact: true }).click();
+    await page
+      .getByRole("menuitem", { name: "关于 MRenamer", exact: true })
+      .click();
+    await assertDialogTreatment();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+}
 
 test("individual and bulk cleanup preserve recovery records and the workspace", async ({
   page,

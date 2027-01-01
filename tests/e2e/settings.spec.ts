@@ -136,6 +136,9 @@ for (const language of ["zh-CN", "en"]) {
       const zh = language === "zh-CN";
       await openSettings(page, zh);
       const dialog = page.getByRole("dialog");
+      await dialog.evaluate((el) =>
+        Promise.all(el.getAnimations().map((animation) => animation.finished)),
+      );
       await expect(dialog.getByRole("tablist")).toHaveCount(0);
       await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS(
         "font-size",

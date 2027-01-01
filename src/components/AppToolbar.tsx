@@ -21,7 +21,6 @@ type Props = {
   busy: boolean;
   desktop: boolean;
   modalOpen: boolean;
-  historyOpen: boolean;
   onError: (error: unknown) => void;
   executeDisabled: boolean;
   undoDisabled: boolean;
@@ -46,12 +45,12 @@ export function AppToolbar(props: Props) {
     <>
       <WindowTitlebar
         className="app-header"
-        blocked={modalOpen || props.historyOpen}
+        blocked={modalOpen}
         closeDisabled={props.busy}
         onClose={props.onExit}
         onError={props.onError}
         actions={
-          <div className="header-actions" inert={props.historyOpen}>
+          <div className="header-actions">
             <Button
               variant="default"
               size="compact"
@@ -81,7 +80,7 @@ export function AppToolbar(props: Props) {
           </div>
         }
       >
-        <div className="header-left" inert={props.historyOpen}>
+        <div className="header-left">
           <Menubar className="h-5 border-0 p-0" aria-label={t("mainMenu")}>
             <MenubarMenu>
               <MenubarTrigger>{t("fileMenu")}</MenubarTrigger>

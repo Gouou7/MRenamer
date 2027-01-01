@@ -19,7 +19,8 @@ type Props = {
   title: string;
   description?: string;
   hideDescription?: boolean;
-  size?: "default" | "sm";
+  size?: "default" | "sm" | "lg";
+  subheaderActions?: ReactNode;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   children: ReactNode;
 };
@@ -31,6 +32,7 @@ export function AppDialog({
   description,
   hideDescription,
   size = "default",
+  subheaderActions,
   finalFocus,
   children,
 }: Props) {
@@ -45,7 +47,11 @@ export function AppDialog({
       modal={windowsTitlebar ? "trap-focus" : true}
     >
       <DialogContent
-        className={cn("app-dialog", size === "sm" && "app-dialog-sm")}
+        className={cn(
+          "app-dialog",
+          size === "sm" && "app-dialog-sm",
+          size === "lg" && "app-dialog-lg",
+        )}
         overlayClassName={windowsTitlebar ? "app-dialog-overlay" : undefined}
         showCloseButton={false}
         finalFocus={finalFocus}
@@ -65,8 +71,22 @@ export function AppDialog({
             <X />
           </DialogClose>
         </DialogHeader>
+        {subheaderActions && (
+          <div className="app-dialog-subheader">
+            {description && (
+              <DialogDescription
+                className={hideDescription ? "sr-only" : undefined}
+              >
+                {description}
+              </DialogDescription>
+            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {subheaderActions}
+            </div>
+          </div>
+        )}
         <div className="app-dialog-body">
-          {description && (
+          {!subheaderActions && description && (
             <DialogDescription
               className={hideDescription ? "sr-only" : undefined}
             >
