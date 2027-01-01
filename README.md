@@ -1,120 +1,102 @@
-# MRenamer
+<div align="center">
+  <img src="src-tauri/icons/128x128@2x.png" alt="MRenamer" width="96" height="96" />
+  <h1>MRenamer</h1>
+  <p><strong>多平台批量重命名工具，支持文件与文件夹、多规则组合、变量模板、实时预览与安全撤销。</strong></p>
 
-批量重命名工具，支持文件和文件夹，重命名预览。
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-00C387?style=flat-square" alt="License: GPL-3.0-only" /></a>
+    <a href="https://github.com/gouou7/MRenamer/releases"><img src="https://img.shields.io/github/v/release/gouou7/MRenamer?style=flat-square&label=Release&color=3478F7" alt="GitHub Release" /></a>
+    <a href="https://v2.tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" /></a>
+    <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-555555?style=flat-square" alt="macOS | Windows | Linux" />
+  </p>
 
-## 功能
+  <p>
+    <strong>简体中文</strong> · <a href="README.en.md">English</a>
+  </p>
 
-- 六类重命名操作：添加与补齐、替换、删除与保留、自动编号、移动、字母大小写。
-- 重命名操作可以自由组合。
-- 自动编号支持数字、大写字母和小写字母，字母按A…Z、AA…AZ或a…z、aa…az连续编号，可直接输入字母起始值。
-- 实时预览重命名。
-- 名称冲突检查、操作记录、撤销和中断恢复
-- macOS和Windows支持跟随系统强调色，未读取到时使用`#3478F7`。
+  <p>
+    <a href="#核心特性">核心特性</a> ·
+    <a href="#下载与安装">下载与安装</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#文档导航">文档导航</a> ·
+    <a href="https://github.com/gouou7/MRenamer/issues">反馈问题</a>
+  </p>
+</div>
+
+MRenamer 基于 Tauri 2 与 Rust 构建，兼顾大批量文件预览流畅度与文件名修改安全性。
+
+## 核心特性
+
+- **六类规则自由组合**：支持添加与补齐、替换、删除与保留、自动编号、移动、字母大小写，可按顺序串联执行并保存为规则预设重复使用。
+- **变量模板与媒体元数据**：添加与替换内容支持 `<变量:参数>` 写法、自定义日期格式、实时补全与语法高亮，并可读取照片 EXIF、视频容器与音频标签，详见[变量与模板](docs/variables.md)。
+- **实时预览与灵活排序**：实时计算目标名称并提前检测冲突，支持鼠标拖拽与键盘调整规则和项目顺序，自动编号支持数字及大小写字母连续递增。
+- **安全改名与撤销恢复**：单项改名直接写入目标名称，失败项保留原名且不影响其他独立项；支持会话内撤销、中断恢复及可配置保留期限的 `renamed.log`。
+- **原生桌面体验**：支持简体中文与英文，外观与语言默认跟随系统；macOS 和 Windows 支持跟随系统强调色。
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/gouou7/MRenamer/releases) 下载对应的安装包：
+在 [Releases](https://github.com/gouou7/MRenamer/releases) 下载对应平台的安装包：
 
-- macOS（Apple Silicon）使用 `.dmg`。应用使用临时签名，首次打开时可能需要在「隐私与安全性」中确认。
-- Linux（x86_64）在 Debian、Ubuntu 等系统使用 `.deb`，在 Fedora 等系统使用 `.rpm`。可分别通过 `sudo apt install ./文件名.deb` 或 `sudo dnf install ./文件名.rpm` 安装。
-- Windows（x64）使用 `*-setup.exe`。安装程序暂未签名，可能出现 SmartScreen 提示。
+- **macOS（Apple Silicon）**：下载 `.dmg` 安装包。应用使用临时签名，首次打开时可能需要在「隐私与安全性」中确认。
+- **Windows（x64）**：下载 `*-setup.exe` 安装程序。未签名，首次运行可能出现 SmartScreen 提示。
+- **Linux（x86_64）**：Debian / Ubuntu 下载 `.deb`，Fedora 下载 `.rpm`，分别运行 `sudo apt install ./文件名.deb` 或 `sudo dnf install ./文件名.rpm` 安装。
 
-## 使用
+## 快速开始
 
-使用示例：
+1. 通过「文件」菜单或直接拖放，添加需要重命名的文件、文件夹或文件夹内项目。
+2. 从左侧选择重命名操作并配置参数；常用规则序列可保存为预设。
+3. 拖动操作卡片调整规则执行顺序，或在预览列表中调整项目顺序以控制自动编号。
+4. 核对实时预览名称与冲突提示后，点击顶部「执行命名」应用变更。
+5. 如需回退，点击「操作记录」撤销本次会话中的成功项。
 
-1. 添加或拖入要命名的文件和文件夹。
-2. 选择重命名操作，目标命名可实时预览。
-3. 多个重命名操作按从上到下的顺序执行，可按住操作卡片直接拖动排序，也可用上下移按钮或聚焦卡片后按空格键和方向键调整顺序。
-4. 确认目标命名后 `执行命名` 应用命名。
-5. 可从操作记录中撤销命名。
+完整操作说明与配置目录位置见[使用指南](docs/usage.md)，变量与日期占位符速查见[变量与模板](docs/variables.md)，从源码开发与打包见[开发与构建](docs/development.md)。
 
-执行时，成功项使用预览名称，失败项保留原名称，其他独立项继续处理。撤销只作用于成功项。名称互换需要文件系统支持原子交换。
+## 技术栈
 
-预览栏支持按住项目行直接拖动排序，行间插入线显示放入位置；也可聚焦项目行后按空格键开始、上下方向键移动、空格键确认或 Escape 取消。调整后的顺序用于自动编号；点击列标题可重新按列排序。
+- **桌面框架**：Tauri 2
+- **前端界面**：React、TypeScript、Vite、shadcn/ui（Base UI）、Tailwind CSS、Lucide
+- **核心引擎**：Rust（规则计算、冲突检查、安全文件操作、元数据提取）
+- **支持平台**：macOS（Apple Silicon）、Windows（x64）、Linux（x86_64）
 
-文件菜单可分别添加要重命名的文件、文件夹本身或文件夹内项目。添加文件夹内项目时，默认包含文件和文件夹，不递归子文件夹；可在设置的“添加偏好”中调整。
+## 文档导航
 
-文件列表中有项目时，标题行右侧提供“移除所选”和“清空”。这两个操作只影响当前列表。
+- [使用指南](docs/usage.md)：对象管理、规则编排与预设、执行撤销、重命名日志、设置与目录路径
+- [变量与模板](docs/variables.md)：`<变量:参数>` 语法、可用变量清单、日期格式占位符与时区规则
+- [开发与构建](docs/development.md)：本地开发环境、常用命令、启动耗时排查与各平台打包发布
+- [变更日志](CHANGELOG.md)：各版本的新增功能、更改与修复记录
 
-可以通过软链接目录添加文件或文件夹，预览和撤销使用实际路径。“添加文件夹内项目”也接受显式选中的软链接目录。递归扫描会跳过途中发现的链接，链接本身会标记为不支持。
+## 常见问题
 
-从编辑菜单打开设置弹窗，可调整外观、语言、添加偏好、日志保存期限以及视频时间解释方式，修改立即生效。外观和语言默认跟随系统。
+<details>
+<summary>macOS 提示无法验证开发者或 Windows 弹出 SmartScreen 怎么办？</summary>
 
-桌面版在配置目录保存设置、面板布局和窗口状态，对应 `settings.json`、`ui-state.json` 和 `window-state.json`。重命名日志 `renamed.log` 位于数据目录。
+macOS 安装包目前使用临时签名，Windows 安装程序暂未代码签名。请确认安装包来自官方 GitHub Releases，然后按系统提示在 macOS「隐私与安全性」中确认打开，或在 Windows SmartScreen 中选择「仍要运行」。
 
-| 平台    | 默认配置目录                                       | 默认数据目录                        |
-| ------- | -------------------------------------------------- | ----------------------------------- |
-| Windows | `%APPDATA%\dev.govo\mrenamer\`                     | `%LOCALAPPDATA%\dev.govo\mrenamer\` |
-| macOS   | `~/Library/Application Support/dev.govo/mrenamer/` | 同配置目录                          |
-| Linux   | `~/.config/dev.govo/mrenamer/`                     | `~/.local/share/dev.govo/mrenamer/` |
+</details>
 
-Linux 会优先使用 `XDG_CONFIG_HOME` 和 `XDG_DATA_HOME` 指定的基目录。升级后应用直接使用新目录，旧目录文件保留原位。配置损坏时会保留备份并提示。浏览器预览使用浏览器本地存储。
+<details>
+<summary>重命名过程中部分失败或应用意外退出怎么办？</summary>
 
-主窗口将菜单和快捷工具放在同一行。Linux 使用系统标题栏，工具栏位于标题栏下方。macOS 使用系统圆角和原生窗口按钮，Windows 在右上角提供自定义窗口按钮。Windows 和 macOS 可拖动工具栏空白处移动窗口。
+因占用、权限或执行期冲突失败的项目会保留原名，其余独立项会继续完成；操作记录和撤销仅作用于实际成功的项目。若执行意外中断，重启应用后可在操作记录中恢复未完成的操作。
 
-操作记录在弹窗中打开，可查看本次会话的批次、撤销操作及清除已结束记录。退出应用后，本次会话的记录和撤销信息随即丢弃。中断的操作在重启后仍可恢复。
+</details>
 
-日志文件存在时，可在操作记录中选择「打开记录文件」。每行记录一次成功改名或撤销的时间及前后路径。日志默认保留 7 天。可在设置中改为 1 天、30 天、3 个月、1 年、永久或关闭。选择关闭会立即删除日志。清除操作记录弹窗里的批次仅移除本次会话的记录。
+<details>
+<summary>配置文件、规则预设与重命名日志保存在哪里？</summary>
 
-从使用 `history.sqlite3` 的版本升级前，请先在旧版完成待恢复的操作。旧数据库保留在原处。
+桌面版将 `settings.json`、`ui-state.json`、`window-state.json` 与 `presets/` 保存在配置目录，将 `renamed.log` 保存在数据目录。各平台默认路径见[配置与数据目录](docs/usage.md#配置与数据目录)。
 
-添加与补齐的内容、替换内容支持 `<变量>` 和 `<变量:参数>` 写法（如 `<Date>_<Parent:2>_<Stem>`、`<Modified:YYYYMMDD>`、`<Track:2>`），变量名不区分大小写。输入 `<` 可触发实时补全，输入框支持语法高亮、即时校验、日期格式快捷选择以及当前选中文件的实时示例，也可右键选择“插入变量”或点击浏览变量图标。通过“编辑 → 可用变量”可在弹窗中搜索、按分类筛选并点击插入。
+</details>
 
-除日期时间、名称、上级目录和文件时间外，还支持照片 EXIF、视频容器与音频标签元数据，包括 `<Taken>`、`<TakenOrModified>`、`<Camera>`、`<Width>`、`<Height>`、`<Duration>` 以及标题、艺术家、专辑、专辑艺术家、流派、曲目编号、碟号和发行年份等。`Name/Stem/Ext` 读取原名称，`CName/CStem/CExt` 读取当前规则开始前的名称；`<<` 和 `>>` 表示字面量尖括号。元数据中的非法文件名字符会自动替换为 `_`，原有变量名（如 `ParentDir2`、`CreatedDate`、`ModifiedDateTime`）继续可用。
+<details>
+<summary>为什么部分 MP4 视频的拍摄时间与预期有几小时偏差？</summary>
 
-常用日期格式占位符（按最长匹配解析，其余字符原样保留）：
+MP4 的 `mvhd` 创建时间默认按 UTC 换算为本地时间，部分相机或手机会直接写入本地时间。可在「设置 → 媒体」中开启「视频时间按本地时间解释」，详见[时区、回退与错误处理](docs/variables.md#时区回退与错误处理)。
 
-| 占位符        | 含义                           | 示例          |
-| ------------- | ------------------------------ | ------------- |
-| `YYYY` / `YY` | 年（4 位 / 2 位）              | `2026` / `26` |
-| `MM` / `M`    | 月（补零 / 不补零）            | `01` / `1`    |
-| `DD` / `D`    | 日（补零 / 不补零）            | `05` / `5`    |
-| `HH` / `H`    | 时，24 小时制（补零 / 不补零） | `09` / `9`    |
-| `mm` / `m`    | 分（补零 / 不补零）            | `03` / `3`    |
-| `ss` / `s`    | 秒（补零 / 不补零）            | `07` / `7`    |
+</details>
 
-日期时间使用本地时区，在每次生成预览时统一取值，执行沿用预览值。MP4 的 `mvhd` 创建时间默认按 UTC 换算为本地时间（`0` 值视为无拍摄时间），可在设置中开启「视频时间按本地时间解释」；自带时区的 QuickTime MOV 不受影响。`<TakenOrModified>` 在无拍摄时间时回退为修改时间并在预览中提示。上级目录不存在或所需信息不可用时，对应对象会标记错误；修正规则或取消勾选后才能执行。
+## 开源许可与致谢
 
-## 开发与构建
+本项目采用 [GNU 通用公共许可证第 3 版（GPL-3.0-only）](LICENSE)。第三方依赖保留其原有许可证。
 
-使用 Tauri 2、React、TypeScript、Vite、shadcn/ui 和 Rust。
-
-准备Git、Node.js 24、pnpm 12、Rust稳定版及[Tauri平台依赖](https://v2.tauri.app/start/prerequisites/)，然后运行：
-
-```bash
-pnpm install --frozen-lockfile
-pnpm tauri dev
-```
-
-使用 `pnpm dev` 可预览界面，文件操作需要桌面版。只编译桌面程序可运行 `pnpm tauri build --no-bundle`。
-
-排查桌面开发版启动延迟时，在 WebView 开发者工具的控制台查看 `[MRenamer startup]`，可对照 Vite 首次响应、页面加载和 React 挂载的耗时。
-
-### 打包安装程序
-
-推送新建的 `vMAJOR.MINOR.PATCH` Tag 会触发 GitHub Actions 的 Release 工作流，四个安装包上传成功后自动公开版本。可在 Actions 中手动运行 Release 工作流试打包，完成后从该次运行下载产物。
-
-在对应系统的项目根目录先运行 `pnpm install --frozen-lockfile`，再执行该平台的打包命令。版本由 Git Tag 生成，安装包默认位于项目根目录的 `target/release/bundle/` 下。
-
-#### Windows
-
-运行 `pnpm tauri build --bundles nsis`，安装程序 `*-setup.exe` 位于 `nsis/`。
-
-#### macOS
-
-运行 `pnpm tauri build --bundles dmg`，安装包 `.dmg` 位于 `dmg/`。
-
-#### Fedora
-
-```bash
-sudo dnf install gcc pkgconf-pkg-config webkit2gtk4.1-devel
-pnpm tauri build --bundles rpm \
-  --config '{"bundle":{"linux":{"rpm":{"depends":["webkit2gtk4.1","gtk3"]}}}}'
-```
-
-安装包 `.rpm` 位于 `rpm/`。在该目录运行 `sudo dnf install ./实际文件名.rpm` 即可安装或升级，DNF 会补齐缺少的运行依赖。
-
-## 许可证
-
-本项目采用 GNU 通用公共许可证第3版（GPL-3.0-only），详见 [LICENSE](LICENSE)。第三方依赖保留其原有许可证。
+本软件的设计灵感部分来自 [FFRenamer](http://www.ffhome.com/works/ffrenamepro/1.html)，特此致谢。

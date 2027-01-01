@@ -4,8 +4,7 @@
 
 MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示，Rust负责扫描、规则计算、校验、执行和撤销。不要在前端另写预览算法。
 
-- 先遵循[构建准则](docs/构建准则.md)，不要修改该文档
-- 产品功能与使用方式见[README](README.md)，规则行为以Rust实现及测试为准
+- 产品功能与使用方式见[README](README.md)与 `docs/` 文档，规则行为以Rust实现及测试为准
 - 使用pnpm，保留根目录的`pnpm-lock.yaml`、`Cargo.lock`及`skills-lock.json`
 - Cargo工作区位于仓库根目录，`src-tauri/`为桌面应用包，Rust构建产物位于根目录的`target/`
 - 应用版本由Git Tag生成，`package.json`、`src-tauri/Cargo.toml`和`src-tauri/tauri.conf.json`中的`0.0.0`仅作静态占位，不手工提升发布版本
@@ -13,39 +12,40 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 
 ## 模块职责
 
-| 位置                             | 职责                                       |
-| -------------------------------- | ------------------------------------------ |
-| `src/App.tsx`                    | 对象、规则、预览请求和执行状态协调         |
-| `src/components`                 | 菜单、规则编辑、执行项目、预览表格和状态栏 |
-| `src/components/ui`              | 官方shadcn组件及项目内定制                 |
-| `src/lib`                        | 数据类型、翻译、列表排序和面板宽度记忆     |
-| `src-tauri/src/rules.rs`         | 纯规则计算和参数校验                       |
-| `src-tauri/src/template.rs`      | 变量注册表、模板解析/校验与安全日期格式化  |
-| `src-tauri/src/media.rs`         | 照片、视频与音频只读元数据提取             |
-| `src-tauri/src/engine.rs`        | 扫描、预览计划、重命名与恢复流程           |
-| `src-tauri/src/platform.rs`      | 不覆盖目标的平台文件操作                   |
-| `src-tauri/src/storage.rs`       | 会话历史和中断恢复记录                     |
-| `src-tauri/src/rename_log.rs`    | 重命名文本日志和保存期限                   |
-| `src-tauri/src/configuration.rs` | 设置与布局校验、配置迁移及原子保存         |
-| `src-tauri/src/presets.rs`       | 执行操作预设的校验、原子保存、读取与删除   |
-| `src-tauri/src/lib.rs`           | Tauri命令、插件和应用初始化                |
-| `src-tauri/tests`、`tests/e2e`   | 临时目录集成测试、浏览器交互测试           |
-| `scripts/toolchain.mjs`          | 定位本机Rust工具链并启动项目命令           |
-| `scripts/version.ts`             | Git版本解析、构建快照和Tauri版本配置       |
+| 位置                             | 职责                                              |
+| -------------------------------- | ------------------------------------------------- |
+| `src/App.tsx`                    | 对象、规则、预览请求和执行状态协调                |
+| `src/components`                 | 菜单、规则编辑、模板输入、预览表格、弹窗和状态栏  |
+| `src/components/ui`              | 官方shadcn组件及项目内定制                        |
+| `src/lib`                        | 数据类型、翻译、变量目录、配置/预设适配和布局记忆 |
+| `src-tauri/src/model.rs`         | 数据结构与稳定错误码定义                          |
+| `src-tauri/src/rules.rs`         | 纯规则计算和参数校验                              |
+| `src-tauri/src/template.rs`      | 变量注册表、模板解析/校验与安全日期格式化         |
+| `src-tauri/src/media.rs`         | 照片、视频与音频只读元数据提取                    |
+| `src-tauri/src/engine.rs`        | 扫描、预览计划、重命名与恢复流程                  |
+| `src-tauri/src/platform.rs`      | 不覆盖目标的平台文件操作                          |
+| `src-tauri/src/storage.rs`       | 会话历史和中断恢复记录                            |
+| `src-tauri/src/rename_log.rs`    | 重命名文本日志和保存期限                          |
+| `src-tauri/src/configuration.rs` | 设置与布局校验、配置迁移及原子保存                |
+| `src-tauri/src/presets.rs`       | 执行操作预设的校验、原子保存、读取与删除          |
+| `src-tauri/src/lib.rs`           | Tauri命令、插件和应用初始化                       |
+| `src-tauri/tests`、`tests/e2e`   | 临时目录集成测试、浏览器交互测试                  |
+| `scripts/toolchain.mjs`          | 定位本机Rust工具链并启动项目命令                  |
+| `scripts/version.ts`             | Git版本解析、构建快照和Tauri版本配置              |
 
 ## 界面与文案
 
 修改界面前阅读仓库内[shadcn技能](.agents/skills/shadcn/SKILL.md)。保持Base UI、Nova、Tailwind CSS和Lucide，组件通过官方注册表与CLI添加，不混用其他UI库，不批量覆盖已定制组件。
 
 - 使用语义颜色变量，表单使用Field组件，保持按钮尺寸协调和键盘焦点可见
-- 保留文件、编辑、关于菜单，顶部快捷工具为执行重命名和操作记录，设置从编辑菜单进入
+- 保留文件、编辑、关于菜单，顶部快捷工具为执行重命名和操作记录，设置从编辑菜单或快捷键（macOS `Command+,`，Windows/Linux `Ctrl+,`）进入
 - 三栏始终显示，空状态显示提示；详情选项使用单选组，执行项目数量紧邻标题
 - 名称搜索和处理对象筛选暂不在范围内，用户未要求时不要重新加入
 - 文案简洁、正式、准确，减少不必要的标点；新增文本同时维护简体中文和英文
 - 使用稳定错误码和参数返回错误，界面翻译错误摘要，系统详情按需展开
 - 界面文字默认禁止拖选，输入框、可编辑区域和错误详情保留文字选择与复制
 
-窗口状态由Tauri window-state插件保存为`window-state.json`。桌面设置和布局由Rust配置模块保存为`settings.json`和`ui-state.json`，前端通过配置适配器访问，浏览器预览才使用`localStorage`。保留旧存储键及旧`.window-state.json`的迁移；已有新配置优先，不要在加载失败时用默认值覆盖原文件。侧栏按像素保存，上下区域按比例保存，自动布局和窄窗口约束不要覆盖用户偏好。不要因调整界面而更换面板存储键。
+窗口状态由Tauri window-state插件保存为`window-state.json`。桌面设置和布局由Rust配置模块保存为`settings.json`和`ui-state.json`，规则预设保存在配置目录`presets/`下，前端通过配置适配器访问，浏览器预览才使用`localStorage`。保留旧存储键及旧`.window-state.json`的迁移；已有新配置优先，不要在加载失败时用默认值覆盖原文件。侧栏按像素保存，上下区域按比例保存，自动布局和窄窗口约束不要覆盖用户偏好。不要因调整界面而更换面板存储键。
 
 ## 文件操作约束
 
@@ -69,7 +69,7 @@ MRenamer是Tauri 2桌面批量重命名工具。React前端负责配置和展示
 
 ## 开发与验证
 
-按README安装依赖并启动桌面开发。`pnpm dev`只启动浏览器界面。Rust命令优先使用项目的`pnpm cargo`包装器，无需修改用户PATH。
+本地开发环境准备与打包命令见[开发与构建](docs/development.md)。`pnpm dev`只启动浏览器界面。Rust命令优先使用项目的`pnpm cargo`包装器，无需修改用户PATH。
 
 常规前端检查：
 
@@ -113,8 +113,9 @@ Tag严格使用`vMAJOR.MINOR.PATCH`，数字无多余前导零。精确匹配时
 
 ## 文档与生成文件
 
-- README.md 保持简短，面向使用者；
-- AGENTS.md（本文件）维护开发约束；
-- 每次更改后在 CHANGELOG.md 的 Unreleased 区写下变更日志。CHANGELOG 按实际测试版本记录用户可感知的变化，不写开发流水账。行为变化同步相关文档，纯文档调整无需提升程序版本。
+- `README.md` 与 `README.en.md` 保持简短、面向使用者，且不使用表格；专题说明放入 `docs/`，适合处可使用表格。面向使用者的文档不得链接 `AGENTS.md`。
+- 后续新增、修改或删除 `README.md` 及 `docs/`（含子目录）下的文档时，须同步更新对应的中英文两个版本（`README.md` / `README.en.md`、`<name>.md` / `<name>.en.md`），并确保英文文档中的相对链接指向对应的 `.en.md` 文件。
+- `AGENTS.md`（本文件）保持中文，维护开发约束。
+- 每次更改后在 `CHANGELOG.md` 的 Unreleased 区写下变更日志。CHANGELOG 按实际测试版本记录用户可感知的变化，不写开发流水账。行为变化同步相关文档，纯文档调整无需提升程序版本。
 
 生成物、本地缓存、环境文件和操作数据库按`.gitignore`排除。源码、源图标、锁文件和仓库内`.agents/skills`需要保留，不添加笼统的压缩包、可执行文件或数据库扩展名忽略规则。
